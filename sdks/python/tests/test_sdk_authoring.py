@@ -31,7 +31,7 @@ def test_unknown_fields_are_rejected_at_every_level() -> None:
         CalibrationSpec(targets={"qids": ["0"], "qubits": ["1"]}, steps=[{"type": "BringUp"}])
     with pytest.raises(ValidationError, match="extra"):
         CalibrationSpec.model_validate(
-            {"spec_version": 3, "targets": {"qids": ["0"]}, "steps": [], "nmae": "x"}
+            {"spec_version": 4, "targets": {"qids": ["0"]}, "steps": [], "nmae": "x"}
         )
 
 
@@ -51,7 +51,7 @@ def test_patterns_constants_and_defaults_are_kept() -> None:
         CalibrationSpec(targets=QubitTargets(["0"]), steps=[{"type": "OneQubit"}])
     spec = CalibrationSpec(targets=QubitTargets(["0"]), steps=[{"type": "BringUp"}])
 
-    assert spec.spec_version == 3
+    assert spec.spec_version == 4
     # The name is optional: unset it is left out, and a given name is sent as given.
     assert spec.name is None
     assert "name" not in spec.to_spec()
@@ -237,7 +237,7 @@ ALL_STEPS: list[dict[str, Any]] = [
     {"type": "ConfigureAll", "step_id": "cfg", "mux_ids": [0, 1], "call": {"name": "Configure"}},
 ]
 FULL_SPEC: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "name": "p_1",
     "targets": {"qids": ["0"], "exclude_qids": ["2"]},
     "steps": ALL_STEPS,
@@ -255,7 +255,7 @@ _UNSET_CALL = {
 # The complete JSON of FULL_SPEC, including defaults, as the models produced it before their
 # inline types were renamed; renaming a generated type must never change the wire format.
 FULL_SPEC_JSON: dict[str, Any] = {
-    "spec_version": 3,
+    "spec_version": 4,
     "name": "p_1",
     "targets": {"qids": ["0"], "mux_ids": None, "pairs": None, "exclude_qids": ["2"]},
     "steps": [
@@ -266,6 +266,10 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "execution_mode": "sequential",
             "continue_on_failure": True,
             "max_parallel_workers": None,
+            "scheduler": None,
+            "scheduler_options": None,
+            "batch": None,
+            "max_parallel_ops": None,
         },
         {
             "type": "OneQubit",
@@ -284,6 +288,10 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "rounds": [["0", "1"]],
             "continue_on_failure": False,
             "max_parallel_workers": None,
+            "scheduler": None,
+            "scheduler_options": None,
+            "batch": None,
+            "max_parallel_ops": None,
         },
         {
             "type": "TwoQubit",
@@ -293,6 +301,10 @@ FULL_SPEC_JSON: dict[str, Any] = {
             "rounds": [[["0", "1"], ["2", "3"]]],
             "max_parallel_ops": 5,
             "continue_on_failure": False,
+            "scheduler": None,
+            "scheduler_options": None,
+            "batch": None,
+            "targets_from": None,
         },
         {"step": "one", "call_id": "t1_a", "type": "FilterByStatus"},
         {
@@ -434,7 +446,7 @@ REQUEST_WIRE_CASES: list[tuple[str, dict[str, Any], dict[str, Any]]] = [
 
 
 def _spec(steps: list[dict[str, Any]], **targets: Any) -> dict[str, Any]:
-    return {"spec_version": 3, "targets": targets or {"qids": ["0"]}, "steps": steps}
+    return {"spec_version": 4, "targets": targets or {"qids": ["0"]}, "steps": steps}
 
 
 def _one_qubit(**fields: Any) -> dict[str, Any]:

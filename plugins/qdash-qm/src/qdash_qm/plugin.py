@@ -11,12 +11,12 @@ from __future__ import annotations
 
 from typing import Final
 
-from qdash.plugin_sdk import BackendSpec, PluginSpec
+from qdash.plugin_sdk import BackendSpec, PluginSpec, TargetPlannerSpec
 from qdash_qm.manifest import MANIFEST
 
 __all__ = ["PLUGIN", "REQUIRED_SDK_API_VERSION"]
 
-REQUIRED_SDK_API_VERSION: Final[str] = "1.3.0"
+REQUIRED_SDK_API_VERSION: Final[str] = "1.5.0"
 """The ``qdash-plugin-sdk`` contract this plugin was built against, as a literal.
 
 Raise it only when the plugin adopts a newer contract. Its backends and manifests inherit it.
@@ -39,5 +39,9 @@ PLUGIN: Final = PluginSpec(
             task_modules=("qdash_qm.tasks",),
             task_catalog="qdash_qm.tasks:TASK_CATALOG",
         ),
+    ),
+    # The target planner, imported only when a step asks for it.
+    target_planners=(
+        TargetPlannerSpec(name="qm-cluster", target="qdash_qm.schedulers:QMTargetPlanner"),
     ),
 )

@@ -189,6 +189,10 @@ class MuxMapping:
             return number // LEGACY_QUBITS_PER_MUX
         return self._owner.get(str(number))
 
+    def muxes_of(self, qids: Iterable[str]) -> dict[str, int]:
+        """The MUX ID of each of ``qids`` in a MUX; standalone and unknown ones are left out."""
+        return {qid: mux_id for qid in qids if (mux_id := self.find_mux(qid)) is not None}
+
     def mux_of(self, qid: str | int) -> int:
         """MUX ID of ``qid``; raises ``MuxMappingError`` when standalone or unknown."""
         mux_id = self.find_mux(qid)

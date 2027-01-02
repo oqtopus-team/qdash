@@ -5,11 +5,11 @@ This template demonstrates the step-based calibration API.
 Execution flow:
     1. ConfigureAll: Push the current full-chip configuration to the selected MUXes
     2. OneQubit (one_qubit_check): Basic 1Q characterization (Rabi, HPI, T1, T2, Ramsey)
-    3. FilterByStatus: Filter to only successful qubits
+    3. FilterByStatus: Each successful qubit goes on without waiting for the others
     4. OneQubit (one_qubit_fine_tune): Advanced 1Q calibration (DRAG, RB, X90 IRB)
     5. FilterByMetric: Filter by the X90 IRB gate fidelity threshold
-    6. GenerateCRSchedule: Generate 2Q execution schedule
-    7. TwoQubit (two_qubit_calibration): 2Q coupling calibration
+    6. TwoQubit (two_qubit_calibration): 2Q coupling calibration on the pairs the
+       ``qubex-cr`` planner selects among the remaining qubits
 
 Example:
     full_calibration(
@@ -26,7 +26,6 @@ from qdash.calibration import (
     ConfigureAll,
     FilterByMetric,
     FilterByStatus,
-    GenerateCRSchedule,
     MuxTargets,
     OneQubit,
     TaskCall,
@@ -230,14 +229,12 @@ def full_calibration(
         # Stage 1: Basic 1Q characterization
         OneQubit(
             step_id="one_qubit_check",
-            execution_mode="parallel_by_round",
             tasks=FULL_1Q_CHECK_TASKS,
         ),
-        FilterByStatus(step="one_qubit_check"),  # Only proceed with successful qubits
+        FilterByStatus(step="one_qubit_check"),  # Each successful qubit goes on by itself
         # Stage 2: Advanced 1Q calibration (DRAG, RB, IRB)
         OneQubit(
             step_id="one_qubit_fine_tune",
-            execution_mode="parallel_by_round",
             tasks=FULL_1Q_FINE_TUNE_TASKS,
         ),
         # Stage 3: Filter by the X90 IRB gate fidelity
@@ -247,10 +244,15 @@ def full_calibration(
             metric="x90_gate_fidelity",
             threshold=fidelity_threshold,
         ),
-        # Stage 4: Generate 2Q schedule with explicit direction
-        GenerateCRSchedule(max_parallel_ops=max_parallel_ops, inverse=inverse),
-        # Stage 5: 2Q calibration
-        TwoQubit(step_id="two_qubit_calibration", tasks=FULL_2Q_TASKS),
+        # Stage 4: 2Q calibration on the CR pairs qubex-cr selects, in the given direction.
+        # The planner needs every remaining qubit, so this step waits for the filter.
+        TwoQubit(
+            step_id="two_qubit_calibration",
+            tasks=FULL_2Q_TASKS,
+            scheduler="qubex-cr",
+            scheduler_options={"inverse": inverse},
+            max_parallel_ops=max_parallel_ops,
+        ),
     ]
 
     # =========================================================================

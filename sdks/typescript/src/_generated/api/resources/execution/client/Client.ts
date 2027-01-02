@@ -953,6 +953,10 @@ export class ExecutionClient {
      *     Project context with user and project information
      * execution_service : ExecutionService
      *     Service for execution operations
+     * include_tasks : bool
+     *     Whether to read and return the execution's task results
+     * include_run_progress : bool
+     *     Whether to read and return the progress of the execution's run
      *
      * Returns
      * -------
@@ -982,7 +986,15 @@ export class ExecutionClient {
         request: QDashApi.GetExecutionRequest,
         requestOptions?: ExecutionClient.RequestOptions,
     ): Promise<core.WithRawResponse<QDashApi.ExecutionResponseDetail>> {
-        const { execution_id: executionId } = request;
+        const {
+            execution_id: executionId,
+            include_tasks: includeTasks,
+            include_run_progress: includeRunProgress,
+        } = request;
+        const _queryParams: Record<string, unknown> = {
+            include_tasks: includeTasks,
+            include_run_progress: includeRunProgress,
+        };
         const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
         const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
             _authRequest.headers,
@@ -998,7 +1010,11 @@ export class ExecutionClient {
             ),
             method: "GET",
             headers: _headers,
-            queryString: core.url.queryBuilder().mergeAdditional(requestOptions?.queryParams).build(),
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
             timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
             maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
             abortSignal: requestOptions?.abortSignal,
@@ -1023,6 +1039,95 @@ export class ExecutionClient {
         }
 
         return handleNonStatusCodeError(_response.error, _response.rawResponse, "GET", "/executions/{execution_id}");
+    }
+
+    /**
+     * Return the execution's tasks as one node per planned call, with their status counts.
+     *
+     * The graph's size follows the plan rather than the number of targets, so a run on
+     * 1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+     * of the execution it created.
+     *
+     * @param {QDashApi.GetExecutionGraphRequest} request
+     * @param {ExecutionClient.RequestOptions} requestOptions - Request-specific configuration.
+     *
+     * @throws {@link QDashApi.NotFoundError}
+     * @throws {@link QDashApi.UnprocessableEntityError}
+     * @throws {@link errors.ApiError}
+     * @throws {@link errors.ApiTimeoutError}
+     *
+     * @example
+     *     await client.execution.getExecutionGraph({
+     *         execution_id: "execution_id"
+     *     })
+     */
+    public getExecutionGraph(
+        request: QDashApi.GetExecutionGraphRequest,
+        requestOptions?: ExecutionClient.RequestOptions,
+    ): core.HttpResponsePromise<QDashApi.ExecutionGraphResponse> {
+        return core.HttpResponsePromise.fromPromise(this.__getExecutionGraph(request, requestOptions));
+    }
+
+    private async __getExecutionGraph(
+        request: QDashApi.GetExecutionGraphRequest,
+        requestOptions?: ExecutionClient.RequestOptions,
+    ): Promise<core.WithRawResponse<QDashApi.ExecutionGraphResponse>> {
+        const { execution_id: executionId, include_qids: includeQids, include_tasks: includeTasks } = request;
+        const _queryParams: Record<string, unknown> = {
+            include_qids: includeQids,
+            include_tasks: includeTasks,
+        };
+        const _authRequest: core.AuthRequest = await this._options.authProvider.getAuthRequest();
+        const _headers: core.Fetcher.Args["headers"] = mergeHeaders(
+            _authRequest.headers,
+            this._options?.headers,
+            mergeOnlyDefinedHeaders({ "X-Project-Id": requestOptions?.projectId ?? this._options?.projectId }),
+            requestOptions?.headers,
+        );
+        const _response = await core.fetcher({
+            url: core.url.join(
+                (await core.Supplier.get(this._options.baseUrl)) ??
+                    (await core.Supplier.get(this._options.environment)),
+                `executions/${core.url.encodePathParam(executionId, errors.ApiError)}/graph`,
+            ),
+            method: "GET",
+            headers: _headers,
+            queryString: core.url
+                .queryBuilder()
+                .addMany(_queryParams)
+                .mergeAdditional(requestOptions?.queryParams)
+                .build(),
+            timeoutMs: (requestOptions?.timeoutInSeconds ?? this._options?.timeoutInSeconds ?? 60) * 1000,
+            maxRetries: requestOptions?.maxRetries ?? this._options?.maxRetries,
+            abortSignal: requestOptions?.abortSignal,
+            fetchFn: this._options?.fetch,
+            logging: this._options.logging,
+        });
+        if (_response.ok) {
+            return { data: _response.body as QDashApi.ExecutionGraphResponse, rawResponse: _response.rawResponse };
+        }
+
+        if (_response.error.reason === "status-code") {
+            switch (_response.error.statusCode) {
+                case 404:
+                    throw new QDashApi.NotFoundError(_response.error.body as unknown, _response.rawResponse);
+                case 422:
+                    throw new QDashApi.UnprocessableEntityError(_response.error.body as unknown, _response.rawResponse);
+                default:
+                    throw new errors.ApiError({
+                        statusCode: _response.error.statusCode,
+                        body: _response.error.body,
+                        rawResponse: _response.rawResponse,
+                    });
+            }
+        }
+
+        return handleNonStatusCodeError(
+            _response.error,
+            _response.rawResponse,
+            "GET",
+            "/executions/{execution_id}/graph",
+        );
     }
 
     /**

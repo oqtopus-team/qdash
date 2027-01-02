@@ -29,6 +29,8 @@ export interface ListTaskResultsRequest {
     step_id?: string | null;
     /** Planned call id filter (invocation.call_id) */
     call_id?: string | null;
+    /** Execution graph node filter: the ``node_id`` of a node of GET /executions/{execution_id}/graph. Selects exactly the results that node counts, which step_id, call_id and task_name cannot when some of them are absent */
+    graph_node_id?: string | null;
     /** Number of rows to skip */
     skip?: number;
     /** Maximum rows to return */

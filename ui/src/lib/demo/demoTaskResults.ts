@@ -13,6 +13,22 @@ const EXACT_FILTERS: Record<string, (item: TaskResultListItem) => string | null 
   call_id: (item) => item.invocation?.call_id,
 };
 
+/** Whether an execution graph counts the result in the node `nodeId` names, as the API matches it. */
+function isInGraphNode({ invocation, task_name }: TaskResultListItem, nodeId: string): boolean {
+  let key: unknown;
+  try {
+    key = JSON.parse(nodeId);
+  } catch {
+    return false;
+  }
+  if (!Array.isArray(key) || key.length !== 3) return false;
+  // Compared by value: the API escapes characters that JSON.stringify leaves as they are.
+  const [kind, stepId, name] = invocation
+    ? ["call", invocation.step_id ?? null, invocation.call_id]
+    : ["task", null, task_name];
+  return key[0] === kind && key[1] === stepId && key[2] === name;
+}
+
 /**
  * The API's oldest-first order, the reverse of newest first: `task_id` breaks ties in descending
  * order, and a result without a start comes first.
@@ -35,12 +51,14 @@ export function filterTaskResults(
   query: URLSearchParams,
 ): TaskResultListResponse {
   const message = query.get("message_contains")?.toLowerCase();
+  const graphNodeId = query.get("graph_node_id");
   const matches = recorded.items.filter(
     (item) =>
       Object.entries(EXACT_FILTERS).every(([name, valueOf]) => {
         const wanted = query.get(name);
         return !wanted || valueOf(item) === wanted;
       }) &&
+      (graphNodeId === null || isInGraphNode(item, graphNodeId)) &&
       (!message || (item.message ?? "").toLowerCase().includes(message)),
   );
   const status_counts: Record<string, number> = {};

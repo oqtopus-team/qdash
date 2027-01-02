@@ -81,12 +81,14 @@ describe("ExecutionParameterChanges", () => {
 
     expect(mocks.listParams).toMatchObject({ chip_id: "64Q" });
     expect(mocks.compareParams).toEqual({ execution_id_before: "001", execution_id_after: "002" });
-    expect(screen.getByText(/4 parameters differ on 6 targets/)).toBeTruthy();
+    expect(screen.getByText(/4 parameters differ across 4 targets \(6 entries\)/)).toBeTruthy();
     const summaries = screen.getAllByRole("group").map((group) => group.querySelector("summary"));
     const names = summaries.map((summary) => summary?.querySelector("span")?.textContent);
     // New and unwritten values first, then the parameter with the largest relative change.
     expect(names).toEqual(["t2_echo", "t2_star", "t1", "qubit_frequency"]);
+    expect(summaries[0]).toHaveTextContent("30");
     expect(summaries[1]).toHaveTextContent("1 not written by this run");
+    expect(summaries[1]).toHaveTextContent("12");
     expect(screen.queryByText(/removed/)).toBeNull();
     const t1 = summaries[2]!;
     expect(t1).toHaveTextContent("3 changed");
@@ -131,7 +133,7 @@ describe("ExecutionParameterChanges", () => {
     });
   });
 
-  it("leaves the median out when no changed value has a percentage", () => {
+  it("leaves the percentage median out when no changed value has a percentage", () => {
     mocks.executions = [{ execution_id: "002" }, { execution_id: "001" }];
     mocks.changed = [
       { parameter_name: "t1", qid: "0", value_before: 0, value_after: 1, delta_percent: null },
@@ -139,7 +141,23 @@ describe("ExecutionParameterChanges", () => {
     ];
     renderChanges("002");
 
-    expect(screen.queryByText(/median/)).toBeNull();
+    expect(screen.queryByText(/median\s+[\d.]+ %/)).toBeNull();
+    expect(screen.getByText("median 1.5 (1–2)")).toBeTruthy();
+  });
+
+  it("filters parameters and targets from the search input", () => {
+    mocks.executions = [{ execution_id: "002" }, { execution_id: "001" }];
+    mocks.changed = [change("t1", "0", 5), change("qubit_frequency", "10", 0.5)];
+    renderChanges("002");
+
+    const search = screen.getByRole("searchbox", { name: "Filter parameters or targets" });
+    fireEvent.change(search, { target: { value: "freq" } });
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+    expect(screen.getByText("qubit_frequency")).toBeTruthy();
+
+    fireEvent.change(search, { target: { value: "Q10" } });
+    expect(screen.getAllByRole("group")).toHaveLength(1);
+    expect(screen.getByText("qubit_frequency")).toBeTruthy();
   });
 
   it("explains the chip's earliest run and a run outside the window", () => {

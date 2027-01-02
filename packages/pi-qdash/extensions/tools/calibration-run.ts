@@ -223,7 +223,7 @@ function callLabel(call: { name: string; call_id: string }): string {
 function callList(step: ResolvedCalibrationStep): string {
   const labels = step.calls?.length ? step.calls.map(callLabel) : step.tasks;
   if (labels.length === 0) {
-    if (!step.reference?.step) return "no tasks (transform)";
+    if (!step.reference?.step) return `no tasks (${step.kind})`;
     const source = step.reference.call_id ? `${step.reference.step}.${step.reference.call_id}` : step.reference.step;
     return `reads ${source}`;
   }
@@ -398,10 +398,11 @@ export function formatCalibrationCatalog(catalog: CalibrationCatalog, expandTask
   lines.push(...formatTaskDocumentation(catalog.task_documentation ?? {}, expandTasks));
   lines.push(
     "",
-    `Specs need spec_version: ${catalog.spec_version ?? 3}. Targets are either {qids: [...]} or {mux_ids: [...], exclude_qids?: [...]}.`,
+    `Specs need spec_version: ${catalog.spec_version ?? 4}. Targets are either {qids: [...]} or {mux_ids: [...], exclude_qids?: [...]}.`,
     'A step\'s tasks are calls: {"name": "CheckRamsey", "call_id"?, "run"?, "input"?, "update_calibration_parameters"?, "on_failure"?}. A task may run more than once in one step when every occurrence has its own call_id.',
     'OneQubit and TwoQubit steps run exactly the tasks they list (tasks is required); put {"name": "Configure"} first to configure the hardware. Give each one a unique step_id.',
     "Filters read the latest earlier OneQubit or BringUp step unless they set step (a step_id); call_id (with or without step) picks one call of that step. A OneQubit step has no step-level metrics, so FilterByMetric on it needs call_id and one of that call's output parameters as metric.",
+    'A filter decides qubit by qubit: a qubit that passes goes on to the later steps without waiting for the others. Add {"type": "Barrier"} before a filter to decide only once every qubit was measured, or after it to start the later steps together.',
     "The full spec JSON schema is in details.data.spec_schema; validate with qdash_validate_calibration_spec.",
   );
   return lines.join("\n");
@@ -435,7 +436,7 @@ const specParam = Type.Object(
   {
     additionalProperties: true,
     description:
-      "CalibrationSpec: {spec_version: 3, name?, targets: {qids} | {mux_ids, exclude_qids?}, steps: [{type, step_id?, tasks?: [{name, call_id?, run?, input?, update_calibration_parameters?, on_failure?}] (required on OneQubit and TwoQubit), ...}], default_run_parameters?, tags?}. Put per-call settings on each task call; task_parameters (per-task defaults) is deprecated and only kept so existing specs still run. Get step types and tasks from qdash_get_calibration_catalog.",
+      "CalibrationSpec: {spec_version: 4, name?, targets: {qids} | {mux_ids, exclude_qids?}, steps: [{type, step_id?, tasks?: [{name, call_id?, run?, input?, update_calibration_parameters?, on_failure?}] (required on OneQubit and TwoQubit), ...}], default_run_parameters?, tags?}. Put per-call settings on each task call; task_parameters (per-task defaults) is deprecated and only kept so existing specs still run. Get step types and tasks from qdash_get_calibration_catalog.",
   },
 );
 
@@ -495,7 +496,7 @@ export function registerCalibrationRunTools(
     promptSnippet: "Validate a QDash calibration spec and preview the tasks it will run",
     promptGuidelines: [
       "Use qdash_validate_calibration_spec after composing a spec and after every edit; a spec with problems is not an error, fix it and plan again.",
-      "QDash accepts only spec_version 3 and does not convert older specs; when the plan reports a removed step type or an old spec_version, rewrite the spec with OneQubit/TwoQubit steps as its problems describe.",
+      "QDash accepts only spec_version 4 and does not convert older specs; when the plan reports a removed step type or an old spec_version, rewrite the spec with OneQubit/TwoQubit steps as its problems describe.",
       "Show the user the resolved steps, their call ids and settings, and any warnings before running.",
     ],
     parameters: Type.Object({

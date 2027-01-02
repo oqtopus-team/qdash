@@ -299,7 +299,7 @@ def _execute_spectroscopy(
     Returns the Qubex experiment mock and the task runner's task state.
     """
     from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
-    from qdash.workflow.engine.task.runner import TaskRunner
+    from qdash.workflow.execution.task.runner import TaskRunner
 
     exp = MagicMock()
     exp.ctx.experiment_system.get_control_box_for_qubit.return_value = SimpleNamespace(
@@ -455,7 +455,7 @@ def test_window_snapping_keeps_exact_grid_points_and_real_offsets(
 def test_snapshot_reexecution_keeps_recorded_frequency_range_over_window(monkeypatch) -> None:
     """A re-execution sweeps the recorded range even when window inputs are present."""
     from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
-    from qdash.workflow.engine.task.runner import TaskRunner
+    from qdash.workflow.execution.task.runner import TaskRunner
 
     recorded_range = (4.5, 4.7, 0.005)
     snapshot_loader = MagicMock()

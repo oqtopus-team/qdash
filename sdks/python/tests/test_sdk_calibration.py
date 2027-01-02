@@ -64,7 +64,7 @@ def calibrate(chip: Chip) -> Any:
 def test_calibration_reexports_the_shared_definitions() -> None:
     import qdash.calibration as shared
 
-    for name in ("OneQubit", "MuxTargets", "QubitTargets", "TaskCall", "sweep"):
+    for name in ("OneQubit", "Barrier", "MuxTargets", "QubitTargets", "TaskCall", "sweep"):
         assert getattr(calibration, name) is getattr(shared, name)
     # qdash.sdk.sweep is the shared module's helpers, so both write the same JSON.
     assert calibration_spec.sweep.linspace is shared.sweep.linspace

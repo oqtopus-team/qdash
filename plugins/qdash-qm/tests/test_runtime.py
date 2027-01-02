@@ -29,7 +29,12 @@ from qdash_qm.backend.runtime import (
     fetch_stream,
     load_quam_machine,
 )
-from qdash_qm.backend.session import BuiltProgram, ClusterBusyError, QuaProgramRequest
+from qdash_qm.backend.session import (
+    BuiltProgram,
+    ClusterBusyError,
+    QuaBatchRequest,
+    QuaProgramRequest,
+)
 
 QUBIT_Q0 = object()
 BUILT_FOR: list[Any] = []
@@ -374,6 +379,45 @@ def test_a_missing_result_stream_is_reported():
     manager = FakeManager(job=FakeJob(handles=handles))
     with pytest.raises(KeyError, match="no 'Q' stream"):
         make_runner(manager).run(EXPERIMENT)
+
+
+def test_a_batch_runs_one_program_on_its_qubits_and_splits_its_streams():
+    qubit_q1 = object()
+    built_for: list[Any] = []
+
+    def build(qubits: Any) -> BuiltProgram:
+        built_for.append(list(qubits))
+        return BuiltProgram(
+            program="batch-prog", metadata={"q0": {"x": 0}, "q1": {"x": 1}, "shared": True}
+        )
+
+    second = QuaProgramRequest(
+        name="qm.qua.t1", qubit="q1", build=builder, axes={"delay_ns": np.array([16, 1016, 2016])}
+    )
+    batch = QuaBatchRequest((EXPERIMENT, second), build=build)
+    handles = StreamHandles(
+        {
+            name: FakeHandle(np.array([1.0, 2.0, 3.0]) * scale)
+            for name, scale in (("I_0", 1), ("Q_0", 10), ("I_1", 2), ("Q_1", 20))
+        }
+    )
+    manager = FakeManager(job=FakeJob(handles=handles))
+    runner = make_runner(manager)
+    runner._machine.qubits["q1"] = qubit_q1
+
+    first, other = runner.run_batch(batch)
+
+    assert built_for == [[QUBIT_Q0, qubit_q1]]
+    assert [qm.programs for qm in manager.opened] == [["batch-prog"]]
+    assert manager.opened[0].closed
+    np.testing.assert_allclose(first.iq(), [1 + 10j, 2 + 20j, 3 + 30j])
+    np.testing.assert_allclose(other.iq(), [2 + 20j, 4 + 40j, 6 + 60j])
+    assert dict(other.metadata) == {
+        "x": 1,
+        "shared": True,
+        "job_id": "job-1",
+        "batch_qubits": ["q0", "q1"],
+    }
 
 
 def test_shots_saved_with_save_all_reach_the_request_streams():

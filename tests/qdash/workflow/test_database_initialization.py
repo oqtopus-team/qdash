@@ -24,12 +24,10 @@ from qdash.repository.inmemory import (
     InMemoryExecutionRepository,
 )
 from qdash.workflow import CalibrationSession, generate_execution_id, resolve_calib_context
-from qdash.workflow.engine import CRScheduler, ExecutionConfig, ExecutionRunner
-from qdash.workflow.engine.execution import ExecutionRecord
-from qdash.workflow.service._internal import lifecycle
-from qdash.workflow.service._internal.runtime import runtime
+from qdash.workflow.execution import ExecutionConfig, ExecutionRunner
+from qdash.workflow.execution.record import ExecutionRecord
+from qdash.workflow.service import lifecycle, runtime
 from qdash.workflow.service.context import CalibContextResolver
-from qdash.workflow.service.targets import MuxTargets
 from qdash.workflow.user_flow_storage import pull_user_flow
 from tests.qdash.workflow.context_helpers import granted_context
 
@@ -54,7 +52,7 @@ repository_initialize.initialize_repository = _forbidden
 
 _IN_MEMORY_LIFECYCLE = """
 from qdash.repository.inmemory import InMemoryExecutionRepository
-from qdash.workflow.engine.execution import ExecutionRecord
+from qdash.workflow.execution.record import ExecutionRecord
 
 repository = InMemoryExecutionRepository()
 record = ExecutionRecord.create(
@@ -97,10 +95,10 @@ def test_importing_the_workflow_never_connects() -> None:
     modules = _workflow_modules()
     assert {
         "qdash.workflow",
-        "qdash.workflow.engine",
-        "qdash.workflow.engine.execution",
-        "qdash.workflow.engine.execution.record",
-        "qdash.workflow.engine.prefect_tasks",
+        "qdash.workflow.execution",
+        "qdash.workflow.execution.record",
+        "qdash.workflow.execution.record.record",
+        "qdash.workflow.execution.prefect_tasks",
     } <= set(modules)
 
     _run_in_production(
@@ -348,10 +346,6 @@ def _resolve_default_project() -> None:
     CalibContextResolver().resolve("alice", "chip-1")
 
 
-def _resolve_mux_couplings() -> None:
-    MuxTargets([0]).to_coupling_ids("chip-1", project_id="project-1")
-
-
 def _run_session() -> None:
     CalibrationSession.from_context(granted_context()).run(
         targets=QubitTargets(["0"]),
@@ -375,10 +369,6 @@ def _initialize_runner() -> None:
     ExecutionRunner(config).initialize()
 
 
-def _schedule_pairs() -> None:
-    CRScheduler(username="alice", chip_id="chip-1").generate()
-
-
 def _mint_execution_id() -> None:
     generate_execution_id("alice", "chip-1")
 
@@ -393,11 +383,9 @@ def _pull_saved_flow() -> None:
         _resolve_context,
         _resolve_context_directly,
         _resolve_default_project,
-        _resolve_mux_couplings,
         _run_session,
         _borrow_worker_session,
         _initialize_runner,
-        _schedule_pairs,
         _mint_execution_id,
         _pull_saved_flow,
     ],

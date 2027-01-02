@@ -19,7 +19,7 @@ from qdash.common.config.loader import ConfigLoader
 from qdash.common.config.topology import load_topology
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
 from qdash.workflow.backends.factory import create_backend
-from qdash.workflow.service._internal.execution.steps_runner import run_steps
+from qdash.workflow.service.spec_runner import run_spec_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping, qubex_mux_mapping_errors
 
@@ -328,7 +328,7 @@ def test_configure_all_passes_defined_mux_ids_to_qubex(
 
 
 def _execution_config(backend_name: str, mapping: MuxMapping | None) -> Any:
-    from qdash.workflow.engine.config import ExecutionConfig
+    from qdash.workflow.execution.config import ExecutionConfig
 
     return ExecutionConfig(
         username="alice",
@@ -346,7 +346,7 @@ def test_runner_passes_the_session_mapping_to_the_backend(
 ) -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine.runner import ExecutionRunner
+    from qdash.workflow.execution.runner import ExecutionRunner
 
     runner = ExecutionRunner(_execution_config("qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP)))
     monkeypatch.setattr(runner, "_task_context", SimpleNamespace(id="manager-1"))
@@ -366,7 +366,7 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 ) -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine.runner import ExecutionRunner
+    from qdash.workflow.execution.runner import ExecutionRunner
 
     runner = ExecutionRunner(_execution_config("qubex", None))
     monkeypatch.setattr(runner, "_task_context", SimpleNamespace(id="manager-1"))
@@ -387,9 +387,9 @@ def test_runner_checks_a_resolved_mapping_before_saving_notes(
 
 # ------------------------------------------------------------- CalibrationRuntime
 
-LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
-STEPS_RUNNER = "qdash.workflow.service._internal.execution.steps_runner"
-TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
+LIFECYCLE = "qdash.workflow.service.execution_lifecycle"
+SPEC_RUNNER = "qdash.workflow.service.spec_runner"
+TOPOLOGY = "qdash.workflow.service.topology"
 
 
 def _calib_session(
@@ -399,8 +399,8 @@ def _calib_session(
     lock_repo: MagicMock | None = None,
 ) -> tuple[Any, MagicMock]:
     """An owner session whose chip topology resolves to ``mapping``."""
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
-    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories
 
     runner = MagicMock()
     if lock_repo is None:
@@ -441,17 +441,24 @@ def test_calib_session_rejects_qubex_before_locking_or_connecting(
 def test_calib_session_pipeline_rejects_qubex_before_reserving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service.targets import QubitTargets
+    from qdash.datamodel.calibration_spec import CalibrationSpec
 
+    spec = CalibrationSpec.model_validate(
+        {
+            "spec_version": 4,
+            "targets": {"qids": ["0"]},
+            "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
+        }
+    )
     lock_repo = MagicMock()
     session, runner = _calib_session(
         monkeypatch, "qubex", MuxMapping.from_groups(SWAPPED_MEMBERSHIP), lock_repo
     )
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{STEPS_RUNNER}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="not supported by the Qubex backend"):
-        run_steps(session, QubitTargets(["0"]), [])
+        run_spec_steps(session, spec)
 
     lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()

@@ -6,9 +6,12 @@ each function and importing this module never needs the ``worker`` extra.
 
 from __future__ import annotations
 
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from qdash_qm.tasks.base import CLOCK_CYCLE_NS
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
 
 
 def declare_output_stream() -> Any:
@@ -31,10 +34,15 @@ def settle_after_readout(xy: Any, resonator: Any, relaxation_ns: int) -> None:
     The ``align`` comes first, so the relaxation starts once the readout has ended on every
     channel and the next shot's first pulse cannot start under the readout.
     """
+    settle_channels((xy.name, resonator.name), relaxation_ns)
+
+
+def settle_channels(channels: Sequence[str], relaxation_ns: int) -> None:
+    """Align ``channels`` after a readout, then let their qubits relax on all of them."""
     from qm.qua import align, wait
 
-    align(xy.name, resonator.name)
-    wait(relaxation_ns // CLOCK_CYCLE_NS, xy.name, resonator.name)
+    align(*channels)
+    wait(relaxation_ns // CLOCK_CYCLE_NS, *channels)
 
 
-__all__ = ["declare_output_stream", "settle_after_readout"]
+__all__ = ["declare_output_stream", "settle_after_readout", "settle_channels"]

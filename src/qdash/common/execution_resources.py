@@ -23,6 +23,12 @@ if TYPE_CHECKING:
 MIGRATION_EXECUTION_LOCK_PREFIX = "migration:"
 MIGRATION_LOCK_LEASE = timedelta(minutes=30)
 
+# An Execution whose run lost track of a worker process (one never seen to end, which may
+# still drive the hardware) lists those workers under this note key, each batch with its
+# fence path and why. Terminal hooks and reconciliation then keep the project's execution
+# lock: only an operator who confirmed the workers ended releases it.
+UNCONFIRMED_WORKERS_NOTE_KEY = "unconfirmed_workers"
+
 
 @dataclass(frozen=True)
 class ExecutionResourceScope:

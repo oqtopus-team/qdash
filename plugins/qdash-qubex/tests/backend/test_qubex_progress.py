@@ -99,7 +99,7 @@ def test_adaptive_ramsey_batch_progress_has_no_single_qubit_phase_limit() -> Non
     """Progress keeps advancing across both sweeps of each batch qubit."""
     from qubex.experiment.services import measurement_service
 
-    from qdash.workflow.engine.progress import resolve_progress_plan
+    from qdash.workflow.execution.progress import resolve_progress_plan
     from qdash_qubex.tasks import CheckAdaptiveRamsey
 
     task = CheckAdaptiveRamsey()

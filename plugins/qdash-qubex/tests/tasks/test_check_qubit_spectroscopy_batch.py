@@ -14,7 +14,7 @@ import pytest
 from qdash.common.mux_mapping import MuxMapping
 from qdash.datamodel.task import QubitTaskModel, TaskStatusModel
 from qdash.plugin_sdk import RunParameterModel
-from qdash.workflow.engine.task.runner import TaskRunner
+from qdash.workflow.execution.task.runner import TaskRunner
 from qdash_qubex.tasks._runtime import batch_inputs
 from qdash_qubex.tasks.cw import check_qubit_spectroscopy
 from qdash_qubex.tasks.cw._qubit_spectroscopy import (

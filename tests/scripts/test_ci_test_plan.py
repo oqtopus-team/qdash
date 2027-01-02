@@ -87,7 +87,7 @@ def test_other_events_and_unverified_merges_keep_full_ci(
     [
         ("src/qdash/runtime/server.py", "tests/qdash/cli"),
         ("src/qdash/cli/main.py", "tests/qdash/runtime"),
-        ("src/qdash/workflow/engine/job.py", "tests/compatibility"),
+        ("src/qdash/workflow/execution/job.py", "tests/compatibility"),
         ("src/qdash/common/units/quantity.py", "tests"),
         ("plugins/qdash-qubex/src/task.py", "plugins/qdash-qubex-emulator/tests"),
         ("plugins/qdash-qm/tests/test_plugin.py", "tests/infra/test_plugin_boundary_guardrails.py"),

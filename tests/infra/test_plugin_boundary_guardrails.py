@@ -412,7 +412,7 @@ def test_sdk_isolation_allows_only_plugin_sdk() -> None:
         "from qdash import plugin_sdk\n"
         "from qdash import dbmodel\n"
         "def run() -> None:\n"
-        "    from qdash.workflow.engine import Engine\n"
+        "    from qdash.workflow.execution import ExecutionRunner\n"
         "import qdash\n"
         "import qdash.plugin_sdk_extra\n"
         "from qdash.plugin_sdk_extra import thing\n"
@@ -422,7 +422,7 @@ def test_sdk_isolation_allows_only_plugin_sdk() -> None:
     assert _non_sdk_qdash_imports(forbidden, "qdash_qibocal_emulator") == [
         "1: qdash",
         "2: qdash",
-        "4: qdash.workflow.engine",
+        "4: qdash.workflow.execution",
         "5: qdash",
         "6: qdash.plugin_sdk_extra",
         "7: qdash.plugin_sdk_extra",

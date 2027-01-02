@@ -9,12 +9,12 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.plugin_sdk import ParamsUpdater, VerifiedParamsUpdater
-from qdash.workflow.service._internal.runtime.publication import (
+from qdash.workflow.service.github import GitHubPushConfig
+from qdash.workflow.service.publication import (
     PublicationContext,
     merge_task_result_calib_data_before_push,
     sync_backend_params_before_push,
 )
-from qdash.workflow.service.github import GitHubPushConfig
 from qdash_qubex.config.params_updater import resolve_param_yaml_file_names
 from tests.qdash.workflow.service.test_calib_session import MockExecutionRecord
 
@@ -35,7 +35,7 @@ def _context(
         project_id="test_project",
         execution_id=execution_id,
         push_config=push_config or GitHubPushConfig(),
-        github_integration=None,
+        github_integration=MagicMock(),
     )
 
 
@@ -181,7 +181,7 @@ def test_sync_backend_params_keeps_touched_files_when_already_updated(monkeypatc
 def test_sync_backend_params_pushes_publish_target_files(monkeypatch):
     """A publish-only YAML file (control_frequency_fh.yaml) stays in the push."""
     from qdash.plugin_sdk import ParameterModel
-    from qdash.workflow.engine.task.state import TaskState
+    from qdash.workflow.execution.task.state import TaskState
 
     state = TaskState(qids=["0"])
     state.put_output_parameters(

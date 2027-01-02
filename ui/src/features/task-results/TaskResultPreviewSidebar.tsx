@@ -1,5 +1,5 @@
 import { AppLink } from "@/components/ui/AppLink";
-import { ExternalLink, X, XCircle } from "lucide-react";
+import { ExternalLink, GitBranch, X, XCircle } from "lucide-react";
 
 import { useDefaultBackendTaskInfo } from "@/hooks/useDefaultBackendTaskInfo";
 import { useBrowseTaskResult } from "@/hooks/useBrowseQueries";
@@ -129,6 +129,8 @@ interface TaskResultPreviewSidebarProps {
   onClose: () => void;
   /** Hide the link to the execution page when the sidebar already sits on that page. */
   showExecutionLink?: boolean;
+  /** Focus the execution flow on this result's qubit when provided by the Execution DAG. */
+  onFocusQid?: (qid: string) => void;
 }
 
 /**
@@ -142,6 +144,7 @@ export function TaskResultPreviewSidebar({
   taskId,
   onClose,
   showExecutionLink = true,
+  onFocusQid,
 }: TaskResultPreviewSidebarProps) {
   const isOpen = !!taskId;
   const {
@@ -209,6 +212,16 @@ export function TaskResultPreviewSidebar({
                 <ExternalLink data-icon="inline-start" />
                 Open full page
               </AppLink>
+              {onFocusQid && taskResult?.qid && (
+                <button
+                  type="button"
+                  className="btn btn-soft btn-sm"
+                  onClick={() => onFocusQid(taskResult.qid!)}
+                >
+                  <GitBranch className="h-3.5 w-3.5" data-icon="inline-start" aria-hidden="true" />
+                  View {taskResult.qid.includes("-") ? taskResult.qid : `Q${taskResult.qid}`} flow
+                </button>
+              )}
               {showExecutionLink && taskResult?.chip_id && taskResult?.execution_id && (
                 <AppLink
                   href={`/execution/${encodeURIComponent(taskResult.chip_id)}/${encodeURIComponent(

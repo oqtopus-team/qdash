@@ -205,10 +205,10 @@ def test_the_package_qualified_task_runner_path_reads_from_the_real_qdash_root(m
     assert root is not None
     service = SourceAccessService((root,))
     for root_name, path in (
-        (None, "qdash/workflow/engine/task/runner.py"),
-        ("qdash", "workflow/engine/task/runner.py"),
+        (None, "qdash/workflow/execution/task/runner.py"),
+        ("qdash", "workflow/execution/task/runner.py"),
     ):
         source = service.read(root_name, path, start_line=1, end_line=5)
-        assert (source.root, source.path) == ("qdash", "workflow/engine/task/runner.py")
+        assert (source.root, source.path) == ("qdash", "workflow/execution/task/runner.py")
         assert (source.start_line, source.end_line) == (1, 5)
         assert source.total_lines > 5

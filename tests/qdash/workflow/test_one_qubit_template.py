@@ -5,7 +5,7 @@ import importlib
 import pytest
 
 from qdash.calibration import sweep
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.datamodel.calibration_spec import step_calls
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -27,7 +27,7 @@ def test_one_qubit_template_uses_explicit_qids(monkeypatch) -> None:
         qids=["0", "1"],
     )
 
-    assert isinstance(result["targets"], QubitTargets)
+    assert result["targets"].kind == "qids"
     assert result["targets"].qids == ["0", "1"]
 
 
@@ -41,7 +41,7 @@ def test_one_qubit_template_prefers_mux_ids(monkeypatch) -> None:
         qids=["8"],
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0]
 
 
@@ -53,7 +53,7 @@ def test_one_qubit_template_requires_explicit_targets(monkeypatch) -> None:
 
 
 def test_one_qubit_template_passes_template_task_lists(monkeypatch) -> None:
-    from qdash.workflow.service.steps import FilterByStatus
+    from qdash.datamodel.calibration_spec import FilterByStatusStep
 
     coarse_one_module = importlib.import_module("qdash_qubex.templates.coarse_one")
     fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
@@ -69,7 +69,7 @@ def test_one_qubit_template_passes_template_task_lists(monkeypatch) -> None:
     steps = result["steps"]
     assert len(steps) == 3
     assert effective_settings(steps[0].tasks) == effective_settings(coarse_step.tasks)
-    assert isinstance(steps[1], FilterByStatus)
+    assert isinstance(steps[1], FilterByStatusStep)
     assert effective_settings(steps[2].tasks) == effective_settings(fine_step.tasks)
     assert "task_parameters" not in result["kwargs"]
 
@@ -167,7 +167,7 @@ def test_one_qubit_template_check_calibrates_and_checks_all_pulses(monkeypatch, 
 def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
     monkeypatch, use_mux
 ) -> None:
-    from qdash.workflow.service.steps import OneQubit
+    from qdash.datamodel.calibration_spec import OneQubitStep
 
     fine_one_module = importlib.import_module("qdash_qubex.templates.fine_one")
     install_fake_session(monkeypatch, fine_one_module, FakeSession)
@@ -184,20 +184,20 @@ def test_fine_one_optimizes_readout_before_classification_in_fine_tune_stage(
     )
 
     if use_mux:
-        assert isinstance(result["targets"], MuxTargets)
+        assert result["targets"].kind == "mux_ids"
         assert result["targets"].mux_ids == [0]
         assert result["targets"].exclude_qids == ["2"]
     else:
-        assert isinstance(result["targets"], QubitTargets)
+        assert result["targets"].kind == "qids"
         assert result["targets"].qids == ["8"]
     assert len(result["steps"]) == 1
     step = result["steps"][0]
-    assert isinstance(step, OneQubit) and step.step_id == "one_qubit_fine_tune"
+    assert isinstance(step, OneQubitStep) and step.step_id == "one_qubit_fine_tune"
     assert step.execution_mode == "parallel_by_round"
     assert step.tasks is not None
     tasks = names(step.tasks)
     # Every repeated pulse calibration is its own call, named after its round.
-    assert len(set(call_ids(step.calls()))) == len(step.tasks)
+    assert len(set(call_ids(step_calls(step)))) == len(step.tasks)
     assert tasks[0] == "Configure"
     optimization_indices = [
         i for i, name in enumerate(tasks) if name.startswith("CheckOptimalReadout")
@@ -279,7 +279,7 @@ def test_fine_one_names_every_call_after_its_round(monkeypatch) -> None:
             f"drag_pi_check_{round_name}",
         ]
 
-    assert call_ids(result["steps"][0].calls()) == [
+    assert call_ids(step_calls(result["steps"][0])) == [
         "configure_round1",
         *pulse_round("round1"),
         "readout_amplitude_round1",
@@ -293,4 +293,39 @@ def test_fine_one_names_every_call_after_its_round(monkeypatch) -> None:
         "ReadoutClassification",
         "RandomizedBenchmarking",
         "X90InterleavedRandomizedBenchmarking",
+    ]
+
+
+@pytest.mark.parametrize("check_only", [False, True])
+def test_batch_runs_every_call_of_both_stages_natively_batched(monkeypatch, check_only) -> None:
+    from qdash.calibration import OneQubit
+    from qdash.workflow.planning.lowering import task_spec_from_base_task
+    from qdash_qubex.tasks.registry import ALL_TASKS
+
+    install_fake_session(monkeypatch, one_qubit_module, FakeSession)
+    reference = one_qubit_module.one_qubit(
+        username="alice", chip_id="64Q", mux_ids=[0], check_only=check_only
+    )
+    batched = one_qubit_module.one_qubit(
+        username="alice", chip_id="64Q", mux_ids=[0], check_only=check_only, batch=True
+    )
+
+    tasks = {task.name: task for task in ALL_TASKS}
+    plain = [d for d in reference["definitions"] if isinstance(d, OneQubit)]
+    stages = [d for d in batched["definitions"] if isinstance(d, OneQubit)]
+    assert len(stages) == (1 if check_only else 2)
+    # Unbatched, the stages leave batching to the backend and keep their plan unchanged.
+    assert all(stage.batch is None for stage in plain)
+    for stage, expected in zip(stages, plain, strict=True):
+        assert stage.batch is True
+        assert stage.execution_mode == expected.execution_mode == "parallel_by_round"
+        # Workflow Core V2 refuses batch=true for a task without batch execution or a call
+        # that overrides inputs.
+        for call in stage.tasks:
+            assert task_spec_from_base_task(tasks[call.name]).fusable, call.name
+            assert not call.input, call.resolved_call_id
+    runtime = [step for step in batched["steps"] if hasattr(step, "tasks")]
+    expected_runtime = [step for step in reference["steps"] if hasattr(step, "tasks")]
+    assert [effective_settings(step.tasks) for step in runtime] == [
+        effective_settings(step.tasks) for step in expected_runtime
     ]

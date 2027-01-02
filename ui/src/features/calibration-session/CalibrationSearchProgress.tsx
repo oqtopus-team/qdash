@@ -162,13 +162,16 @@ function LatestRequestedRunPanel({
     <div
       role="group"
       aria-labelledby="latest-run-heading"
-      className="flex flex-col gap-2 rounded-box border border-base-300 p-3"
+      className="flex flex-col gap-2 rounded-box border border-base-300/70 bg-base-200/30 p-3"
     >
       <div className="flex flex-wrap items-center gap-2">
         <h3 id="latest-run-heading" className="text-sm font-medium">
           Latest requested run
         </h3>
-        <span className={`badge badge-sm ${outcome.badge}`}>{outcome.label}</span>
+        <span className={`badge badge-soft badge-sm ${outcome.badge}`}>{outcome.label}</span>
+        <span className="ml-auto text-[11px] text-base-content/50">
+          Hardware state is not tracked
+        </span>
       </div>
       <dl className="grid gap-2 sm:grid-cols-3">
         <Meta label="Candidate">
@@ -181,18 +184,21 @@ function LatestRequestedRunPanel({
             </span>
           ) : null}
         </Meta>
-        <Meta label="Requested">{formatDateTime(latestRun.requested_at)}</Meta>
+        <Meta label="Requested">
+          <span className="tabular-nums">{formatDateTime(latestRun.requested_at)}</span>
+        </Meta>
         <Meta label="Finished">
-          {latestRun.finished_at
-            ? formatDateTime(latestRun.finished_at)
-            : latestRun.execution_outcome === "running"
-              ? "Not finished"
-              : latestRun.execution_outcome === "unknown"
-                ? "Unknown"
-                : "—"}
+          <span className="tabular-nums">
+            {latestRun.finished_at
+              ? formatDateTime(latestRun.finished_at)
+              : latestRun.execution_outcome === "running"
+                ? "Not finished"
+                : latestRun.execution_outcome === "unknown"
+                  ? "Unknown"
+                  : "—"}
+          </span>
         </Meta>
       </dl>
-      <p className="text-xs text-base-content/60">Hardware state is not tracked</p>
     </div>
   );
 }
@@ -218,9 +224,73 @@ export function CalibrationSearchProgress({
 }) {
   if (experiments.length === 0 && !recommendation && !latestRun) return null;
   const columns = measurementColumns(trackedParameters, experiments);
+  const onlyLatestRun =
+    experiments.length === 0 && !recommendation?.conclusion && Boolean(latestRun);
+  if (onlyLatestRun && latestRun) {
+    const outcome = RUN_OUTCOMES[latestRun.execution_outcome] ?? {
+      label: latestRun.execution_outcome,
+      badge: "badge-ghost",
+    };
+    const finished = latestRun.finished_at
+      ? formatDateTime(latestRun.finished_at)
+      : latestRun.execution_outcome === "running"
+        ? "Not finished"
+        : latestRun.execution_outcome === "unknown"
+          ? "Unknown"
+          : "—";
+    return (
+      <section
+        className="rounded-box border border-base-300/70 bg-base-100 px-4 py-2.5"
+        aria-labelledby="latest-run-heading"
+      >
+        <div
+          role="group"
+          aria-labelledby="latest-run-heading"
+          className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs"
+        >
+          <h3
+            id="latest-run-heading"
+            className="font-semibold tracking-wide text-base-content/70 uppercase"
+          >
+            Latest requested run
+          </h3>
+          <span className={`badge badge-soft badge-xs ${outcome.badge}`}>{outcome.label}</span>
+          <dl className="flex flex-wrap items-center gap-x-4 gap-y-1">
+            <div className="flex items-center gap-1.5">
+              <dt className="text-base-content/55">Candidate</dt>
+              <dd className="font-medium text-base-content/85">
+                {latestRun.candidate_id ?? "No candidate"}
+                {latestRun.candidate_is_recommended === false ? (
+                  <span className="ml-1.5 font-normal text-warning">
+                    Not the recommended candidate
+                  </span>
+                ) : null}
+              </dd>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <dt className="text-base-content/55">Requested</dt>
+              <dd className="tabular-nums text-base-content/85">
+                {formatDateTime(latestRun.requested_at)}
+              </dd>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <dt className="text-base-content/55">Finished</dt>
+              <dd className="tabular-nums text-base-content/85">{finished}</dd>
+            </div>
+          </dl>
+          <span className="ml-auto text-[11px] text-base-content/45">
+            Hardware state is not tracked
+          </span>
+        </div>
+      </section>
+    );
+  }
   return (
-    <section className="card card-border bg-base-100" aria-labelledby="experiments-heading">
-      <div className="card-body gap-3 p-4">
+    <section
+      className="rounded-box border border-base-300/70 bg-base-100 p-4"
+      aria-labelledby="experiments-heading"
+    >
+      <div className="flex flex-col gap-3">
         <h2 id="experiments-heading" className="text-sm font-medium">
           Experiments
         </h2>

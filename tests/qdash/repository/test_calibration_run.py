@@ -379,7 +379,7 @@ def test_cached_flow_identity_rejects_owner_changes_between_steps(
 
     from qdash.datamodel.calibration_session import CALIBRATION_RUN_CONTEXT_KEY
     from qdash.repository.calibration_run import UNGROUPED_MARKER
-    from qdash.workflow.service._internal import run_identity
+    from qdash.workflow.service import run_identity
 
     monkeypatch.setattr(run_identity, "_resolved", {})
     context = {CALIBRATION_RUN_CONTEXT_KEY: {UNGROUPED_MARKER: True}} if ungrouped else {}

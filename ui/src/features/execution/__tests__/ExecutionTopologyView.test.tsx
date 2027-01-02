@@ -4,12 +4,14 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { Task } from "@/schemas";
+import type { ListTaskResultsParams, Task } from "@/schemas";
 
 import { ExecutionTopologyView } from "@/features/execution/ExecutionTopologyView";
+import { readTargetPlans, targetPlanEntities } from "@/features/execution/executionTargetPlan";
 import {
   type TopologyMode,
   buildTaskOccurrences,
+  taskRowOf,
 } from "@/features/execution/executionTopologyTasks";
 import { executionFigureUrl } from "@/lib/utils/executionFiles";
 import { expectNoA11yViolations } from "@/test/a11y";
@@ -25,6 +27,76 @@ import {
 import { renderWithRouter } from "@/test/router";
 
 const topology = squareChipTopology(4);
+
+const api = vi.hoisted(() => ({
+  /** Every task result of the execution, oldest first. */
+  tasks: [] as Task[],
+  listRequests: [] as ListTaskResultsParams[][],
+  detailRequests: [] as string[],
+  isLoading: false,
+  /** Whether the request for a page of a task list fails. */
+  isFailing: (_page: ListTaskResultsParams): boolean => false,
+}));
+
+/** A task as the list API returns it: without files or parameters. */
+const listItem = ({
+  task_id,
+  name,
+  qid,
+  status,
+  message,
+  invocation,
+  warnings,
+  ...task
+}: Task) => ({
+  task_id: task_id!,
+  task_name: name ?? "",
+  qid: qid ?? "",
+  chip_id: "chip-1",
+  execution_id: "exec-1",
+  status: status ?? "",
+  message: message ?? "",
+  figure_count: task.figure_path?.length ?? 0,
+  invocation,
+  warnings,
+  start_at: new Date(
+    1000 * api.tasks.findIndex((other) => other.task_id === task_id),
+  ).toISOString(),
+});
+
+// Summary rows load their figure through the API; no test looks at it.
+vi.mock("@/components/canvas/cellThumbnail", () => ({
+  loadCellThumbnail: () => new Promise(() => {}),
+}));
+vi.mock("@/hooks/useBrowseQueries", () => ({
+  useBrowseTaskResultItems: (lists: ListTaskResultsParams[]) => {
+    if (lists.length > 0) api.listRequests.push(lists);
+    if (api.isLoading && lists.length > 0) {
+      return { items: [], totals: lists.map(() => null), isLoading: true, isError: false };
+    }
+    const pages = lists.map((params) => {
+      if (api.isFailing(params)) return null;
+      const { qid, skip = 0, limit = 50, include_counts } = params;
+      const matches = api.tasks.filter((task) => task.qid === qid);
+      return {
+        items: matches.slice(skip ?? 0, (skip ?? 0) + (limit ?? 50)).map(listItem),
+        total: include_counts ? matches.length : null,
+      };
+    });
+    return {
+      items: pages.flatMap((page) => page?.items ?? []),
+      totals: pages.map((page) => page?.total ?? null),
+      isLoading: false,
+      isError: pages.includes(null),
+    };
+  },
+  useBrowseTaskResult: (taskId: string, { enabled }: { enabled: boolean }) => {
+    if (!enabled) return { data: undefined, isLoading: false, isError: false };
+    api.detailRequests.push(taskId);
+    const task = api.tasks.find((candidate) => candidate.task_id === taskId);
+    return { data: task && { data: task }, isLoading: !task, isError: false };
+  },
+}));
 
 vi.mock("@/client/chip/chip", () => ({
   useGetChip: () => ({ data: { data: { size: 16, topology_id: "test-topology" } } }),
@@ -62,6 +134,7 @@ function topologyView(
   label: string | null,
   props: Partial<ComponentProps<typeof ExecutionTopologyView>> = {},
 ) {
+  api.tasks = tasks;
   return (
     <QueryClientProvider client={new QueryClient()}>
       <ExecutionTopologyView
@@ -69,6 +142,7 @@ function topologyView(
         executionId="exec-1"
         executionName="Execution 1"
         tasks={tasks}
+        pollInterval={false}
         topologyMode={topologyMode}
         occurrenceKey={label === null ? "" : occurrenceKey(tasks, topologyMode, label)}
         {...props}
@@ -100,6 +174,10 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanup();
+  api.listRequests = [];
+  api.detailRequests = [];
+  api.isLoading = false;
+  api.isFailing = () => false;
   restoreCanvas();
   restoreImages();
 });
@@ -289,6 +367,14 @@ describe("ExecutionTopologyView couplings", () => {
     expect(within(dialog).getAllByText("3 / 3").length).toBeGreaterThan(0);
     expect(within(dialog).getByText("cr-0-1-second")).toBeInTheDocument();
   });
+
+  it("opens the canonical coupling inspector when a reversed coupling target is passed", () => {
+    renderView(couplingRuns, "2q", "CheckCR (#1)", {
+      selectedTarget: "1-0",
+      onSelectTarget: vi.fn(),
+    });
+    expect(inspector()).toHaveAccessibleName("Coupling 0-1 inspector");
+  });
 });
 
 describe("ExecutionTopologyView task details", () => {
@@ -343,6 +429,128 @@ describe("ExecutionTopologyView task details", () => {
     jumpToQubit("1");
     expect(screen.getByRole("button", { name: "Task Details" })).toBeInTheDocument();
     expect(within(inspector()!).getByText("No figure for this result")).toBeInTheDocument();
+  });
+});
+
+describe("ExecutionTopologyView loaded on demand", () => {
+  /** The canvas gets only the runs of one call, as list items. */
+  const renderCall = (tasks: Task[], mode: TopologyMode, name: string) => {
+    const rows = tasks
+      .filter((task) => task.name === name)
+      .map((task) => taskRowOf(listItem(task)));
+    renderWithRouter(
+      topologyView(tasks, mode, null, {
+        tasks: rows,
+        occurrenceKey: buildTaskOccurrences(rows, mode).options[0].key,
+      }),
+    );
+  };
+  const oneRunEach = qubitRuns.filter((task) => task.task_id !== "t1-first");
+
+  it("reads the entity's other tasks and the shown result once it is selected", () => {
+    renderCall(oneRunEach, "1q", "CheckT1");
+    expect(api.listRequests).toEqual([]);
+    expect(api.detailRequests).toEqual([]);
+
+    jumpToQubit("0");
+
+    expect(api.listRequests[0]).toEqual([
+      {
+        execution_id: "exec-1",
+        qid: "0",
+        sort_order: "asc",
+        skip: 0,
+        limit: 500,
+        include_counts: true,
+      },
+    ]);
+    expect(new Set(api.detailRequests)).toEqual(new Set(["t1-second"]));
+    const panel = inspector()!;
+    expect(within(panel).getByText("2 tasks on this qubit")).toBeInTheDocument();
+    expect(within(panel).getByTestId("task-figure")).toHaveTextContent("t1-second-q0.png");
+    expect(within(panel).getByText("42 us")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "All Tasks (2)" }));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getAllByText("2 / 2").length).toBeGreaterThan(0);
+    expect(within(dialog).getByText("t1-second")).toBeInTheDocument();
+  });
+
+  it("asks for both directions of a coupling", () => {
+    renderCall(couplingRuns.slice(0, 1), "2q", "CheckCR");
+    jumpToCoupling("0-1");
+
+    expect(api.listRequests[0].map(({ qid }) => qid)).toEqual(["0-1", "1-0"]);
+  });
+
+  /** One qubit that ran `count` tasks, of which the canvas knows the last. */
+  const renderRepeated = (count: number) => {
+    const runs = Array.from({ length: count }, (_, index): Task => ({
+      task_id: `run-${index}`,
+      qid: "0",
+      name: index === count - 1 ? "CheckT1" : "CheckRabi",
+      status: "completed",
+    }));
+    renderCall(runs, "1q", "CheckT1");
+    jumpToQubit("0");
+    return within(inspector()!);
+  };
+  const requestedSkips = () => [
+    ...new Set(api.listRequests.flatMap((lists) => lists.map(({ skip }) => skip))),
+  ];
+
+  it("reads every page of an entity with more tasks than one request returns", () => {
+    const panel = renderRepeated(1001);
+
+    expect(requestedSkips()).toEqual([0, 500, 1000]);
+    expect(panel.getByText("1001 tasks on this qubit")).toBeInTheDocument();
+    expect(panel.getByRole("button", { name: "All Tasks (1001)" })).toBeEnabled();
+    expect(panel.queryByRole("alert")).toBeNull();
+    expect(panel.queryByRole("note")).toBeNull();
+  });
+
+  it("tells how many tasks are left out past the last page it reads", async () => {
+    const panel = renderRepeated(2100);
+
+    expect(requestedSkips()).toEqual([0, 500, 1000, 1500]);
+    expect(panel.getByText("2100 tasks on this qubit")).toBeInTheDocument();
+    // The first 2,000 and the run that is shown.
+    expect(panel.getByRole("note")).toHaveTextContent("Only 2001 of 2100 tasks are listed.");
+    expect(panel.getByRole("button", { name: "Loaded Tasks (2001)" })).toBeEnabled();
+    expect(panel.queryByRole("alert")).toBeNull();
+    await expectNoA11yViolations();
+  });
+
+  it("says that a page could not be loaded instead of showing the rest as all", () => {
+    api.isFailing = ({ skip }) => skip === 500;
+    const panel = renderRepeated(1001);
+
+    expect(panel.getByText("1001 tasks on this qubit")).toBeInTheDocument();
+    expect(panel.getByRole("alert")).toHaveTextContent("Only the 501 loaded tasks are listed.");
+    expect(panel.getByRole("button", { name: "Loaded Tasks (501)" })).toBeEnabled();
+  });
+
+  it("does not take the shown run for the only one when the task list fails", async () => {
+    api.isFailing = () => true;
+    const panel = renderRepeated(3);
+
+    expect(panel.getByText("Number of tasks unknown")).toBeInTheDocument();
+    expect(panel.queryByText("1 task on this qubit")).toBeNull();
+    expect(panel.getByRole("alert")).toHaveTextContent("Only the 1 loaded task is listed.");
+    await expectNoA11yViolations();
+  });
+
+  it("shows the shown run at once and opens the details when the task list has arrived", async () => {
+    api.isLoading = true;
+    renderCall(oneRunEach, "1q", "CheckT1");
+    jumpToQubit("0");
+
+    expect(within(inspector()!).getByText("completed")).toBeInTheDocument();
+    expect(within(inspector()!).getByText("Loading tasks")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Task Details" })).toBeDisabled();
+    fireEvent.keyDown(qubitCanvas(), { key: "Enter" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+    await expectNoA11yViolations();
   });
 });
 
@@ -431,5 +639,94 @@ describe("ExecutionTopologyView view changes", () => {
     jumpToCoupling("0-1");
     expect(inspector()).not.toBeNull();
     await expectNoA11yViolations();
+  });
+});
+
+describe("ExecutionTopologyView target plan", () => {
+  const planProps = (
+    selected_targets: string[],
+    excluded: { target: string; reason: string }[],
+    mode: TopologyMode,
+  ) => {
+    const [plan] = readTargetPlans({ target_plan: { one: { selected_targets, excluded } } });
+    return { plan: targetPlanEntities(plan, mode), planShown: true, onPlanShownChange: vi.fn() };
+  };
+  const qubitPlan = planProps(["0", "1", "5", "9"], [{ target: "6", reason: "T1 too low" }], "1q");
+  const legend = () => screen.queryByRole("list", { name: "Target plan legend" });
+
+  it("offers no plan for an execution without one", () => {
+    renderView(qubitRuns, "1q", "CheckT1 (#1)");
+
+    expect(screen.queryByRole("checkbox", { name: "Show target plan" })).toBeNull();
+    expect(screen.queryByRole("complementary")).toBeNull();
+  });
+
+  it("tells selected, failed, missing and excluded targets apart", async () => {
+    renderView(qubitRuns, "1q", "CheckT1 (#1)", qubitPlan);
+
+    expect(
+      within(legend()!)
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["4 qubits selected", "1 failed", "1 without a result", "1 excluded"]);
+    expect(lastCanvasFrame().texts).toContain("failed");
+
+    jumpToQubit("6");
+    expect(announcement()).toBe("Qubit 6: excluded · T1 too low");
+    expect(inspector()).toHaveTextContent("T1 too low");
+    await expectNoA11yViolations();
+    fireEvent.keyDown(qubitCanvas(), { key: "Enter" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    jumpToQubit("9");
+    expect(announcement()).toBe("Qubit 9: selected, no result");
+    jumpToQubit("0");
+    expect(announcement()).toBe("Qubit 0: failed");
+    expect(within(inspector()!).getByText("fit did not converge")).toBeInTheDocument();
+  });
+
+  it("names the reason in the hover tooltip", () => {
+    renderView(qubitRuns, "1q", "CheckT1 (#1)", qubitPlan);
+    jumpToQubit("6");
+
+    fireEvent.pointerMove(qubitCanvas(), { clientX: 400, clientY: 280, pointerId: 1 });
+    expect(within(qubitCanvas()).getByText("Qubit 6: excluded · T1 too low")).toBeInTheDocument();
+  });
+
+  it("draws only the results while the plan is off", () => {
+    renderView(qubitRuns, "1q", "CheckT1 (#1)", { ...qubitPlan, planShown: false });
+
+    expect(legend()).toBeNull();
+    jumpToQubit("6");
+    expect(inspector()).toBeNull();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Show target plan" }));
+    expect(qubitPlan.onPlanShownChange).toHaveBeenCalledWith(true);
+  });
+
+  it("shows the plan of a step that ran nothing", () => {
+    renderView([], "1q", null, planProps([], [{ target: "3", reason: "dropped" }], "1q"));
+
+    jumpToQubit("3");
+    expect(inspector()).toHaveTextContent("dropped");
+  });
+
+  it("keeps the result of a coupling whose other direction was excluded", () => {
+    const excluded = [
+      { target: "1-0", reason: "wrong direction" },
+      { target: "6-5", reason: "low fidelity" },
+    ];
+    renderView(
+      couplingRuns.filter((task) => task.qid !== "1-0"),
+      "2q",
+      "CheckCR (#1)",
+      planProps(["0-1", "1-2"], excluded, "2q"),
+    );
+
+    expect(within(legend()!).getByText("1 excluded")).toBeInTheDocument();
+    jumpToCoupling("0-1");
+    expect(announcement()).toBe("Coupling 0-1: completed · 1-0 excluded: wrong direction");
+    jumpToCoupling("5-6");
+    expect(announcement()).toBe("Coupling 5-6: excluded · low fidelity");
+    expect(inspector()).toHaveTextContent("Why 6-5 was excluded");
   });
 });

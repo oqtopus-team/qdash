@@ -9,8 +9,7 @@ from typing import TYPE_CHECKING
 
 import pytest
 
-from qdash.workflow.service.steps import OneQubit
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.datamodel.calibration_spec import OneQubitStep, step_name
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -40,8 +39,8 @@ def test_ef_calibration_runs_expected_tasks_in_one_synchronized_step() -> None:
 
     assert len(result["steps"]) == 1
     step = result["steps"][0]
-    assert isinstance(step, OneQubit)
-    assert step.name == "ef_calibration"
+    assert isinstance(step, OneQubitStep)
+    assert step_name(step) == "ef_calibration"
     assert step.execution_mode == "parallel_by_round"
     assert names(step.tasks) == [
         "ConfigureEF",
@@ -114,7 +113,7 @@ def test_ef_calibration_builds_configuration_mode_per_run() -> None:
 def test_ef_calibration_uses_explicit_qubits() -> None:
     result = ef_calibration_module.ef_calibration(username="alice", chip_id="64Q", qids=["0", "1"])
 
-    assert isinstance(result["targets"], QubitTargets)
+    assert result["targets"].kind == "qids"
     assert result["targets"].qids == ["0", "1"]
 
 
@@ -127,7 +126,7 @@ def test_ef_calibration_prefers_mux_targets_and_preserves_exclusions() -> None:
         qids=["8"],
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0, 1]
     assert result["targets"].exclude_qids == ["2"]
 

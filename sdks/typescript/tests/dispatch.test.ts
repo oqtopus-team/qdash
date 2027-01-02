@@ -35,7 +35,7 @@ const session = (fetch: typeof globalThis.fetch) =>
     { fetch, sleep: async () => {} },
   );
 
-const spec = { spec_version: 3, targets: { kind: "qubits", qids: ["0"] }, steps: [] };
+const spec = { spec_version: 4, targets: { kind: "qubits", qids: ["0"] }, steps: [] };
 const dispatched = {
   execution_id: "exec-1",
   flow_run_id: "run-1",

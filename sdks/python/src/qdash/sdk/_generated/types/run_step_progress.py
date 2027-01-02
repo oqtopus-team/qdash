@@ -4,6 +4,7 @@ import typing
 
 import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
+from .filter_result_summary import FilterResultSummary
 from .transform_step_record import TransformStepRecord
 
 
@@ -11,9 +12,20 @@ class RunStepProgress(UniversalBaseModel):
     """
     One planned step of a run and how far its execution got.
 
-    Every step the run reaches, calibration or transform, has its own execution.
+    A calibration or filter step shares its execution with the steps around it; a transform has
+    its own.
     """
 
+    task_total: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Tasks recorded so far, one per call and target
+    """
+
+    task_completed: typing.Optional[int] = None
+    task_failed: typing.Optional[int] = None
+    task_running: typing.Optional[int] = None
+    task_skipped: typing.Optional[int] = None
+    task_cancelled: typing.Optional[int] = None
     index: int = pydantic.Field()
     """
     1-based position in the calibration spec
@@ -22,28 +34,28 @@ class RunStepProgress(UniversalBaseModel):
     name: str
     step_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Plan-scoped step id; null for transforms and older runs
+    Plan-scoped step id of a calibration step; null for others and older runs
     """
 
     key: typing.Optional[str] = pydantic.Field(default=None)
     """
-    Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats
+    Identifier of this step occurrence in the plan: the step_id of a calibration step; another step's name, suffixed with its index when the name repeats
     """
 
     type: typing.Optional[str] = None
     kind: typing.Optional[str] = pydantic.Field(default=None)
     """
-    "calibration" or "transform"
+    "calibration" measures; "filter" decides which qubits go on; "barrier" makes every target wait; "transform" plans later targets, and in older runs also filtered
     """
 
     execution_id: typing.Optional[str] = pydantic.Field(default=None)
     """
-    The step's own execution, once it has started
+    The execution that runs the step, once it has started
     """
 
     status: str = pydantic.Field()
     """
-    The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions
+    The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. A filter or barrier, which runs none, is "completed" once it was passed. "not_recorded" for a transform of a run recorded before transform steps had executions
     """
 
     transform: typing.Optional[TransformStepRecord] = pydantic.Field(default=None)
@@ -51,12 +63,19 @@ class RunStepProgress(UniversalBaseModel):
     A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms
     """
 
-    task_total: typing.Optional[int] = None
-    task_finished: typing.Optional[int] = None
-    task_failed: typing.Optional[int] = None
+    filter_result: typing.Optional[FilterResultSummary] = pydantic.Field(default=None)
+    """
+    What a filter step decided; null until its execution's steps ended and for other steps
+    """
+
+    task_finished: typing.Optional[int] = pydantic.Field(default=None)
+    """
+    Tasks that completed, failed, were cancelled, or were skipped
+    """
+
     figure_paths: typing.Optional[typing.List[str]] = pydantic.Field(default=None)
     """
-    Figures of the step's finished tasks, in task order
+    Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out
     """
 
     model_config: typing.ClassVar[pydantic.ConfigDict] = pydantic.ConfigDict(extra="allow", frozen=True)

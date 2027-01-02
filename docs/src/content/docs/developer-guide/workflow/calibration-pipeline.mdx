@@ -1,13 +1,14 @@
 ---
 title: "Calibration Spec"
-description: "The version 3 calibration spec format for selecting targets and ordered task calls."
+description: "The version 4 calibration spec format for selecting targets, ordered task calls, filters, and barriers."
 ---
 
-A version 3 calibration spec selects targets and ordered task calls without Python source.
+A version 4 calibration spec selects targets, ordered task calls, per-target filters, and explicit
+synchronization barriers without Python source.
 
 ```json
 {
-  "spec_version": 3,
+  "spec_version": 4,
   "name": "coherence",
   "targets": {"qids": ["0"]},
   "steps": [{
@@ -84,12 +85,13 @@ For unknown dispatch outcomes and audit fields, see
 
 ### Older spec versions
 
-QDash reads only `spec_version: 3` and converts nothing. A missing `spec_version` (version 1),
-version 2, or a removed step type fails validation with one problem per offending path, such as
-`spec_version` or `steps[0]`, plus a final `spec_version` problem describing every version 3
-change. The worker rejects a queued older spec with the same message
-(`UnsupportedCalibrationSpecError`). Rewrite the spec as described in
-[Migrating from version 2](#migrating-from-version-2) and resubmit it.
+QDash reads only `spec_version: 4` and converts nothing. A missing `spec_version` (version 1),
+version 2, version 3, or a removed step type fails validation with one problem per offending path,
+such as `spec_version` or `steps[0]`, plus a final `spec_version` problem describing the current
+version 4 contract. The worker rejects a queued older spec with the same message
+(`UnsupportedCalibrationSpecError`). Rewrite the spec to version 4 (add `{"type": "Barrier"}`
+where version 3 relied on a filter as a global synchronization point, or see
+[Migrating from version 2](#migrating-from-version-2) for older step replacements) and resubmit it.
 
 ### Preflight checks
 
@@ -106,6 +108,7 @@ Unavailable task catalogs or unsupported Qubex topology fail validation rather t
 | Configuration | `ConfigureAll` |
 | One-qubit calibration | `BringUp`, `OneQubit` |
 | Filtering | `FilterByStatus`, `FilterByMetric` |
+| Synchronization | `Barrier` |
 | Two-qubit scheduling | `GenerateCRSchedule` |
 | Two-qubit calibration | `TwoQubit` |
 
@@ -126,7 +129,7 @@ either overrides `call.run.mux_ids`. Define per-task settings on each `TaskCall`
 ### Default task lists
 
 Only `BringUp` has a default task list: `BRINGUP_TASKS`, defined in
-`qdash.datamodel.calibration_spec` and re-exported by `qdash.workflow.service.tasks`. It runs
+`qdash.datamodel.calibration_spec`. It runs
 resonator and qubit spectroscopy, control amplitude, and adaptive chevron. `OneQubit` and
 `TwoQubit` have no default; list the calls each one runs in its `tasks`. The catalog lists the
 tasks a chip supports.
@@ -138,7 +141,7 @@ tasks a chip supports.
 default and has no `manual` mode. `parallel_batch` runs only tasks with batch support,
 in [box-atomic chunks](/developer-guide/architecture/one-qubit-scheduler/#schedule-forms);
 `BringUp` and `OneQubit` cap their worker processes with `max_parallel_workers`, which other modes
-reject. The one-qubit calibration batch tasks that the `one_qubit_batch` template runs, such as
+reject. The one-qubit calibration batch tasks that the `one_qubit` template runs with `batch=True`, such as
 `CheckRabi`, `CheckT1`, and `ReadoutClassification`, measure the qubits of a `parallel_batch` chunk
 in groups that hold one qubit of each MUX, the qubit at the same local slot, so two qubits of one
 MUX are never measured together. This slot grouping belongs to those tasks only: bring-up tasks
@@ -152,13 +155,16 @@ manual mode and `max_parallel_ops` with manual mode are invalid. See the
 [scheduler](/developer-guide/architecture/one-qubit-scheduler/#manual-rounds) and
 [Manual Execution Rounds](/user-guide/manual-execution-rounds/).
 
-### Filters
+### Filters and Barriers
 
-`FilterByStatus` and `FilterByMetric` read an earlier `OneQubit` or `BringUp` step: the one named
-by `step`, or the latest one before the filter when `step` is omitted. At least one must precede
-the filter. `call_id`, with or without `step`, reads that one call, which must exist in the step.
-A failed or missing referenced call removes the target; no earlier success substitutes for it.
-`FilterByMetric` keeps qubits whose `metric >= threshold`.
+`FilterByStatus` and `FilterByMetric` evaluate each target incrementally as soon as the earlier
+operations they read complete, without waiting for other targets. Each reads an earlier `OneQubit`
+or `BringUp` step: the one named by `step`, or the latest one before the filter when `step` is
+omitted. At least one must precede the filter. `call_id`, with or without `step`, reads that one
+call, which must exist in the step. A failed or missing referenced call excludes the target; no
+earlier success substitutes for it. `FilterByMetric` keeps targets whose current-run output
+satisfies `metric >= threshold` (even when `update_calibration_parameters` is `false`, without
+falling back to stored parameters).
 
 With `call_id`, `metric` names an output parameter of that call. Without it, `metric` must be a
 step-level metric, and only `BringUp` derives any: `readout_frequency`, `readout_amplitude`,
@@ -170,9 +176,24 @@ sets `call_id`:
  "metric": "x90_gate_fidelity", "threshold": 0.9}
 ```
 
+`Barrier` (`{"type": "Barrier"}` with optional `step_id`) introduces an explicit ordering
+synchronization point without resetting backend sessions or propagating single-target failures to
+other targets. Compose `Barrier` with filters to choose the synchronization behavior:
+
+- `TaskA` → `Filter` → `TaskB`: evaluate each target independently and start `TaskB` immediately.
+- `TaskA` → `Barrier` → `Filter` → `TaskB`: wait for all `TaskA` operations before evaluating the
+  filter.
+- `TaskA` → `Filter` → `Barrier` → `TaskB`: evaluate targets incrementally, then synchronize
+  surviving targets before `TaskB` starts.
+
+Dynamic two-qubit target planners (such as `qubex-cr`) and `GenerateCRSchedule` automatically
+insert a planning boundary before scheduling pairs from the surviving qubits.
+
 ### Migrating from version 2
 
-Set `spec_version` to 3 and apply these replacements; validation names each one still missing.
+Set `spec_version` to 4 and apply these replacements; validation names each one still missing.
+If migrating from version 3 and a filter previously acted as a global synchronization point, add
+`{"type": "Barrier"}` where global ordering is required.
 
 | Version 2 | Version 3 |
 | --- | --- |
@@ -218,12 +239,16 @@ that replaced custom steps. A former `OneQubitCheck` always ran on the spec targ
 
 ## Following a run
 
-Every reached step creates an execution, including filters and schedule generation. Execution
-details expose the whole `run_progress`, with `key` identifying each step occurrence and `transform`
-carrying a transform's recorded outcome. Measurements retain task counts and figures. Use the
-aggregate rather than treating completion of the first step as completion of the run.
+Consecutive calibration steps, inline filters, and explicit barriers share one Execution per
+segment; hardware-mode barriers, schedule generation, and planning boundaries open separate
+Executions. Execution details expose the whole `run_progress`, with `key` identifying each step
+occurrence, filter outcomes in segment `note.filter_results`, and `transform` carrying a
+transform's recorded outcome. Measurements retain task counts and figures. Use the aggregate
+rather than treating completion of the first step as completion of the run.
 
-`pending` means the run may still reach the step; `skipped` means it ended without reaching it.
+`pending` means the run may still reach the step; `skipped` means it ended without reaching it, or
+that the step ran no task. A step that shares its execution with others takes its status from its own
+tasks: it stays `running` until that execution ends, then is `failed` if any of its tasks failed.
 `not_recorded` identifies transforms in old runs that did not record them. It does not imply
 success or failure. Transform execution status comes from its own record, not from an empty
 task list. Existing history is not backfilled.
@@ -231,6 +256,6 @@ task list. Existing history is not backfilled.
 ## Where the pieces live
 
 Spec models, catalog, and validation live under `src/qdash/datamodel/calibration_spec/` (with
-shared calls in `src/qdash/datamodel/task_call.py`); worker execution and steps live in
-`src/qdash/workflow/service/_internal/flows/calibration_run_flow.py` and `src/qdash/workflow/service/steps/`. Run
+shared calls in `src/qdash/datamodel/task_call.py`); worker execution and barrier steps live in
+`src/qdash/workflow/service/flows/calibration_run_flow.py` and `src/qdash/workflow/service/barriers/`. Run
 `mise exec -- ./scripts/ci.sh test-api` and `mise exec -- ./scripts/ci.sh test-workflow` after changes.

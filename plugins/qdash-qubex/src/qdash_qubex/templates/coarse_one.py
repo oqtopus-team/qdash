@@ -65,7 +65,6 @@ def coarse_one(
     steps = [
         OneQubit(
             step_id="one_qubit_check",
-            execution_mode="parallel_by_round",
             tasks=[
                 # Apply the starting configuration before the readout search.
                 TaskCall(name="Configure", call_id="configure_initial"),

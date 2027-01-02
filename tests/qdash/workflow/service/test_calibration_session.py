@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
@@ -19,29 +19,23 @@ from qdash.calibration import (
     TwoQubit,
     sweep,
 )
+from qdash.datamodel.calibration_spec import OneQubitStep, step_manual_rounds, step_name
 from qdash.repository.run_ledger import NOTE_RUN_KEY, NOTE_SESSION_KEY
 from qdash.workflow import CalibrationSession, calibration_flow
-from qdash.workflow.service import steps as runtime
-from qdash.workflow.service import targets as runtime_targets
-from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
-from qdash.workflow.service._internal.lifecycle import (
-    on_flow_cancellation,
-    on_flow_crashed,
-    on_flow_failure,
-)
-from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+from qdash.workflow.service import barriers as runtime
+from qdash.workflow.service.barriers.base import TransformStep
 from qdash.workflow.service.calibration_flow import SESSION_NAME_ATTRIBUTE, session_name_of
-from qdash.workflow.service.steps.base import TransformStep
+from qdash.workflow.service.lifecycle import on_flow_cancellation, on_flow_crashed, on_flow_failure
+from qdash.workflow.service.spec_conversion import spec_targets, validated_steps
+from qdash.workflow.service.spec_runner import SpecRunOutcome
 from tests.qdash.workflow.context_helpers import granted_context
 
 if TYPE_CHECKING:
     from qdash.workflow.service.context import CalibContext
 
 
-@dataclass
-class FakeRuntime:
-    run_identity: dict[str, str] = field(default_factory=dict)
-    run_execution_ids: list[str] = field(default_factory=list)
+RABI = [OneQubit(tasks=[TaskCall(name="CheckRabi")])]
 
 
 @pytest.fixture
@@ -49,26 +43,28 @@ def runs(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
     """Record each run handed to the owner runtime; every run is in one flow run."""
     recorded: list[dict[str, Any]] = []
 
-    def run_calibration_with_runtime(
-        settings: Any, targets: Any, steps: Any
-    ) -> tuple[dict[str, Any], FakeRuntime]:
-        recorded.append({"settings": settings, "targets": targets, "steps": steps})
+    def run_spec_calibration_with_runtime(settings: Any, spec: Any) -> SpecRunOutcome:
+        recorded.append({"settings": settings, "spec": spec, "targets": spec.targets})
         index = len(recorded)
-        runtime = FakeRuntime(
-            {NOTE_SESSION_KEY: "cs-auto-1", NOTE_RUN_KEY: "cpr-1"}, [f"exec-{index}"]
+        return SpecRunOutcome(
+            results=cast(
+                "Any",
+                {
+                    "candidate_qids": ["0", "1"],
+                    "candidate_couplings": [],
+                    "steps": {"rabi": {"typed": index}},
+                },
+            ),
+            run_identity={NOTE_SESSION_KEY: "cs-auto-1", NOTE_RUN_KEY: "cpr-1"},
+            execution_ids=(f"exec-{index}",),
         )
-        return {
-            "candidate_qids": ["0", "1"],
-            "candidate_couplings": [],
-            "steps": {"rabi": {"typed": index}},
-        }, runtime
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.run_calibration_with_runtime",
-        run_calibration_with_runtime,
+        "qdash.workflow.service.runs.run_spec_calibration_with_runtime",
+        run_spec_calibration_with_runtime,
     )
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.load_flow_default_run_parameters",
+        "qdash.workflow.service.runs.load_flow_default_run_parameters",
         lambda project_id, flow_name: {},
     )
     return recorded
@@ -105,9 +101,9 @@ def test_runs_share_the_launch_membership_and_return_the_common_result(
         # The typed per-step data is kept, not flattened.
         assert result.steps == {"rabi": {"typed": index}}
     assert (session.calibration_session_id, session.run_id) == ("cs-auto-1", "cpr-1")
-    [step] = runs[0]["steps"]
-    assert isinstance(step, runtime.OneQubit)
-    assert isinstance(runs[0]["targets"], runtime_targets.QubitTargets)
+    [step] = runs[0]["spec"].steps
+    assert isinstance(step, OneQubitStep)
+    assert runs[0]["targets"].canonical_dict() == {"qids": ["0", "1"]}
     assert runs[0]["settings"].flow_name == "nightly"
 
 
@@ -140,16 +136,18 @@ def test_a_failing_run_raises_its_own_exception(monkeypatch: pytest.MonkeyPatch)
     def fail(*_: Any) -> Any:
         raise StepFailedError("CheckRabi failed on qubit 0")
 
-    monkeypatch.setattr("qdash.workflow.service._internal.runs.run_calibration_with_runtime", fail)
+    monkeypatch.setattr("qdash.workflow.service.runs.run_spec_calibration_with_runtime", fail)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.load_flow_default_run_parameters",
+        "qdash.workflow.service.runs.load_flow_default_run_parameters",
         lambda project_id, flow_name: {},
     )
     with pytest.raises(StepFailedError, match="CheckRabi failed"):
         _session().run(QubitTargets(["0"]), [OneQubit(tasks=[TaskCall(name="CheckRabi")])])
 
 
-def test_custom_runtime_steps_run_beside_definitions(runs: list[dict[str, Any]]) -> None:
+def test_custom_runtime_steps_are_refused_before_anything_runs(
+    runs: list[dict[str, Any]],
+) -> None:
     @dataclass
     class KeepFirst(TransformStep):
         @property
@@ -162,19 +160,49 @@ def test_custom_runtime_steps_run_beside_definitions(runs: list[dict[str, Any]])
             ctx.candidate_qids = ctx.candidate_qids[:1]
             return ctx
 
-    custom = KeepFirst()
-    _session().run(
-        MuxTargets([0]),
-        [
-            OneQubit(tasks=[TaskCall(name="CheckT1Average")]),
-            custom,
-            FilterByMetric(call_id="CheckT1Average", metric="t1_average", threshold=30.0),
-        ],
-    )
-    built = runs[0]["steps"]
-    assert isinstance(built[0], runtime.OneQubit)
-    assert built[1] is custom
-    assert isinstance(built[2], runtime.FilterByMetric)
+    steps: list[Any] = [
+        OneQubit(tasks=[TaskCall(name="CheckT1Average")]),
+        KeepFirst(),
+        FilterByMetric(call_id="CheckT1Average", metric="t1_average", threshold=30.0),
+    ]
+    with pytest.raises(ValueError, match=r"runtime steps \['KeepFirst'\] have no spec") as caught:
+        _session().run(MuxTargets([0]), steps)
+
+    assert "Custom Step subclasses are no longer supported" in str(caught.value)
+    assert runs == []
+
+
+def test_validate_reports_the_runtime_steps_run_refuses(runs: list[dict[str, Any]]) -> None:
+    @dataclass
+    class KeepFirst(TransformStep):
+        @property
+        @override
+        def name(self) -> str:
+            return "keep_first"
+
+        @override
+        def execute(self, session: Any, targets: Any, ctx: Any) -> Any:
+            return ctx
+
+    from qdash.datamodel.task_call import TaskCall as RuntimeTaskCall
+
+    session = _session()
+    refused: list[Any] = [
+        KeepFirst(),
+        runtime.OneQubit(
+            tasks=[RuntimeTaskCall(name="CheckRabi")], execution_mode="parallel_batch"
+        ),
+        runtime.GenerateCRSchedule(),
+    ]
+    for step in refused:
+        found = session.validate(QubitTargets(["0", "1"]), [step])
+
+        assert not found.valid, step
+        [problem] = found.problems
+        assert f"runtime steps ['{type(step).__name__}'] have no spec to lower" in problem
+        with pytest.raises(ValueError, match="have no spec to lower"):
+            session.run(QubitTargets(["0", "1"]), [step])
+    assert runs == []
 
 
 def test_validate_reports_problems_without_running(runs: list[dict[str, Any]]) -> None:
@@ -200,13 +228,12 @@ def test_validate_reports_problems_without_running(runs: list[dict[str, Any]]) -
 
 
 def test_two_qubit_definitions_keep_modes_rounds_and_direction() -> None:
-    target = runtime_target(CouplingTargets([("1", "0"), ("4", "5")]))
-    assert isinstance(target, runtime_targets.CouplingTargets)
-    assert target.pairs == [("1", "0"), ("4", "5")]
+    targets = spec_targets(CouplingTargets([("1", "0"), ("4", "5")]))
+    assert targets.directed_pairs() == [("1", "0"), ("4", "5")]
 
-    manual, automatic, custom = cast(
+    manual, automatic, default = cast(
         "list[Any]",
-        runtime_steps(
+        validated_steps(
             [
                 TwoQubit(
                     step_id="manual",
@@ -223,10 +250,10 @@ def test_two_qubit_definitions_keep_modes_rounds_and_direction() -> None:
             ]
         ),
     )
-    assert (manual.execution_mode, manual.rounds) == ("manual", [[("1", "0")], [("4", "5")]])
+    assert step_manual_rounds(manual) == ("coupling", ((("1", "0"),), (("4", "5"),)))
     assert manual.max_parallel_ops is None
     assert (automatic.execution_mode, automatic.max_parallel_ops) == ("automatic", 3)
-    assert (custom.execution_mode, custom.max_parallel_ops, custom.name) == (
+    assert (default.execution_mode, default.max_parallel_ops, step_name(default)) == (
         "automatic",
         None,
         "two_qubit",
@@ -301,7 +328,7 @@ def test_run_settings_carry_the_context_and_the_deployment_github_policy(
 ) -> None:
     _deployment_github(monkeypatch, {"enabled": True, "branch": "calibration"})
 
-    CalibrationSession.from_context(_context_on("qubex")).run(QubitTargets(["0"]), [])
+    CalibrationSession.from_context(_context_on("qubex")).run(QubitTargets(["0"]), RABI)
 
     settings = runs[0]["settings"]
     assert (settings.username, settings.chip_id, settings.project_id, settings.backend_name) == (
@@ -332,7 +359,7 @@ def test_a_disabled_deployment_or_a_backend_without_a_config_repository_never_sy
 ) -> None:
     _deployment_github(monkeypatch, github)
 
-    CalibrationSession.from_context(_context_on(backend)).run(QubitTargets(["0"]), [])
+    CalibrationSession.from_context(_context_on(backend)).run(QubitTargets(["0"]), RABI)
 
     assert runs[0]["settings"].github == GitHubPolicy.disabled()
 
@@ -355,7 +382,7 @@ def test_run_metadata_is_copied(runs: list[dict[str, Any]]) -> None:
     note = {"nested": {"value": 1}}
     tags = ["a"]
 
-    _session().run(QubitTargets(["0"]), [], tags=tags, note=note)
+    _session().run(QubitTargets(["0"]), RABI, tags=tags, note=note)
     note["nested"]["value"] = 2
     tags.append("b")
 
@@ -366,13 +393,11 @@ def test_run_metadata_is_copied(runs: list[dict[str, Any]]) -> None:
 def test_internal_runs_keep_an_explicit_operational_policy(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """``run_calibration`` runs the settings it is given; it does not reapply defaults."""
-    from qdash.workflow.service._internal import runs as internal_runs
+    """A spec run uses the settings it is given; it does not reapply defaults."""
+    from qdash.workflow.service import runs as internal_runs
 
     _deployment_github(monkeypatch, {"enabled": True})
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.flow_targets.read_target_override", lambda: None
-    )
+    monkeypatch.setattr("qdash.workflow.service.flow_targets.read_target_override", lambda: None)
     runtimes: list[Any] = []
 
     class RecordingRuntime:
@@ -382,8 +407,8 @@ def test_internal_runs_keep_an_explicit_operational_policy(
 
     monkeypatch.setattr(internal_runs, "CalibrationRuntime", RecordingRuntime)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.steps_runner.run_steps",
-        lambda runtime, targets, steps: {},
+        "qdash.workflow.service.spec_runner.run_spec_steps",
+        lambda runtime, spec, **_: {},
     )
     settings = internal_runs.workflow_settings(
         _context_on("qubex"),
@@ -393,7 +418,7 @@ def test_internal_runs_keep_an_explicit_operational_policy(
         default_run_parameters={"interval": 1},
     ).model_copy(update={"github": GitHubPolicy.disabled(), "configuration_mode": "ge-ef-cr"})
 
-    internal_runs.run_calibration(settings, runtime_targets.QubitTargets(["0"]), [])
+    internal_runs.run_spec_calibration_with_runtime(settings, cast("Any", None))
 
     [used] = runtimes
     assert used.settings.github == GitHubPolicy.disabled()
@@ -412,9 +437,7 @@ def saved_defaults(monkeypatch: pytest.MonkeyPatch) -> list[str | None]:
         lookups.append(flow_name)
         return {"interval": {"value": 7}} if flow_name == "Nightly" else {}
 
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.runs.load_flow_default_run_parameters", load
-    )
+    monkeypatch.setattr("qdash.workflow.service.runs.load_flow_default_run_parameters", load)
     return lookups
 
 
@@ -476,8 +499,8 @@ def test_a_qdash_launch_names_the_run_and_reads_defaults_from_its_saved_flow(
     assert (settings.tags, settings.note) == (None, None)
     assert settings.snapshot.execution_id == "exec-src"
     # The steps keep their own names; the run name only prefixes their Executions.
-    [step] = runs[0]["steps"]
-    assert step.name == "rabi"
+    [step] = runs[0]["spec"].steps
+    assert step_name(step) == "rabi"
 
 
 def test_an_explicit_name_overrides_the_display_name_only(

@@ -15,7 +15,7 @@ from qdash.api.lib.task_catalog import load_bundled_task_catalog
 from qdash.common.config.plugins import get_tasks
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.instances import is_mux_task
-from qdash.workflow.service._internal.execution.one_qubit_stage_runner import batch_capable_tasks
+from qdash.workflow.execution.barriers.mux_execution import batch_capable_tasks
 from qdash_qubex.analysis.spectroscopy import QubitFrequencyWindowResult, ResonatorCandidate
 from qdash_qubex.tasks._multiplexed.sweep import MultiplexedReadout
 from qdash_qubex.tasks.base import QubexTask
@@ -982,7 +982,7 @@ def test_complete_swap_publishes_both_qubits(monkeypatch) -> None:
 def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     from qdash.datamodel.calibration_spec import CalibrationSpec, step_calls
     from qdash.workflow.calibtasks import backend_tasks, generate_task_instances
-    from qdash.workflow.engine.task_parameters import (
+    from qdash.workflow.planning.task_parameters import (
         normalize_task_settings,
         validate_task_settings,
     )
@@ -992,7 +992,7 @@ def test_recorded_candidates_are_accepted_as_task_call_settings() -> None:
     )
     spec = CalibrationSpec.model_validate(
         {
-            "spec_version": 3,
+            "spec_version": 4,
             "targets": {"mux_ids": [0]},
             "steps": [
                 {

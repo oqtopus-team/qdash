@@ -7,7 +7,7 @@ from typing import Any
 from typing_extensions import override
 
 from qdash.plugin_sdk import BaseBackend, ExecutionConfigProtocol
-from qdash.workflow.engine.config import ExecutionConfig
+from qdash.workflow.execution.config import ExecutionConfig
 
 ADAPTERS = "qdash_test_backend_adapters"
 REPO_PLUGINS_YAML = Path(__file__).resolve().parents[5] / "config" / "app" / "plugins.yaml"

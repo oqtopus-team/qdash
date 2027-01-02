@@ -12,7 +12,7 @@ from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import RunResult
 from qdash.repository.calibration_state import CalibrationTarget, InMemoryCalibrationStateStore
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.engine.task.results.result_saver import ResultSaver
+from qdash.workflow.execution.task.results.result_saver import ResultSaver
 from qdash_qubex.tasks.two_qubit.check_jazz import CheckJAZZ
 
 

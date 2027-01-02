@@ -117,7 +117,6 @@ def qubit_health_check(
                     update_calibration_parameters=False,
                 ),
             ],
-            execution_mode="parallel_by_round",
         ),
     ]
 

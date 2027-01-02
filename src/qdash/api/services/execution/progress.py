@@ -6,30 +6,40 @@ from typing import TYPE_CHECKING, Any
 
 from qdash.api.schemas.execution import RunProgress, RunStepProgress
 from qdash.api.services.execution.reconciliation import reconcile_with_prefect
-from qdash.api.services.execution.responses import fetch_execution_tasks
+from qdash.api.services.execution.step_status import (
+    FINISHED_TASK_STATUSES,
+    OPEN_STEP_STATUSES,
+    filter_result,
+    latest_attempts,
+    lone_step_status,
+    ran_after,
+    segment_step_keys,
+    segment_step_status,
+    task_counts,
+    taskless_step_status,
+)
 from qdash.datamodel.execution import ExecutionStatusModel
 from qdash.datamodel.step_record import (
     PLAN_RECORDS_TRANSFORMS,
+    read_filter_records,
     read_transform_record,
     step_keys,
 )
+from qdash.repository.run_ledger import NOTE_RUN_KEY
 
 if TYPE_CHECKING:
+    from collections.abc import Iterable, Mapping, Sequence
+
     from qdash.api.services.orchestration import FlowRunController
     from qdash.repository.execution_history import (
         ExecutionHistoryRecord,
         MongoExecutionHistoryRepository,
     )
     from qdash.repository.execution_lock import MongoExecutionLockRepository
-    from qdash.repository.task_result_history import MongoTaskResultHistoryRepository
-
-_OPEN_STEP_STATUSES = frozenset(
-    {
-        ExecutionStatusModel.RUNNING.value,
-        ExecutionStatusModel.SCHEDULED.value,
-        ExecutionStatusModel.CANCELLING.value,
-    }
-)
+    from qdash.repository.task_result_history import (
+        MongoTaskResultHistoryRepository,
+        TaskProgressRow,
+    )
 
 
 def by_index_ids(by_index: dict[int, ExecutionHistoryRecord]) -> set[str]:
@@ -40,6 +50,40 @@ def by_index_ids(by_index: dict[int, ExecutionHistoryRecord]) -> set[str]:
 def _step_id(entry: dict[str, Any]) -> str | None:
     step_id = entry.get("step_id")
     return step_id if isinstance(step_id, str) else None
+
+
+def _kind(entry: dict[str, Any]) -> str:
+    return str(entry.get("kind") or "calibration")
+
+
+def _passed_alone(
+    index: int, earlier: Sequence[RunStepProgress], by_index: dict[int, ExecutionHistoryRecord]
+) -> bool:
+    """Whether the run went past a ``Barrier`` that no Execution names.
+
+    One between two steps that already separate the run (two ConfigureAll, say) adds nothing
+    to wait for, so the engine starts no Execution for it.
+    """
+    return any(started > index for started in by_index) or (
+        bool(earlier) and earlier[-1].status == ExecutionStatusModel.COMPLETED.value
+    )
+
+
+def _scoped_siblings(
+    execution: ExecutionHistoryRecord, siblings: Iterable[ExecutionHistoryRecord]
+) -> list[ExecutionHistoryRecord]:
+    """The ``siblings`` of one flow run that belong to the run of ``execution``.
+
+    Another run or chip can share the flow run. A stamped execution belongs with those of the
+    same run only, and one without a stamp with others without one: which run it is of is
+    never guessed.
+    """
+    run_id = (execution.note or {}).get(NOTE_RUN_KEY)
+    return [
+        doc
+        for doc in siblings
+        if doc.chip_id == execution.chip_id and (doc.note or {}).get(NOTE_RUN_KEY) == run_id
+    ]
 
 
 class RunProgressReader:
@@ -57,11 +101,22 @@ class RunProgressReader:
         self._task_results = task_results
         self._flow_runs = flow_runs
 
-    def progress(self, project_id: str, execution: ExecutionHistoryRecord) -> RunProgress | None:
+    def progress(
+        self,
+        project_id: str,
+        execution: ExecutionHistoryRecord,
+        run_executions: list[ExecutionHistoryRecord] | None = None,
+        *,
+        include_figures: bool = True,
+        task_rows: Mapping[str, list[TaskProgressRow]] | None = None,
+    ) -> RunProgress | None:
         """The whole run this execution is a step of, or None.
 
-        Steps are the executions sharing ``note.flow_run_id``; the plan comes
-        from ``note.pipeline`` written by the calibration run flow.
+        Steps are ``run_executions``, oldest first, when the caller knows the run's own, and
+        otherwise the executions sharing ``note.flow_run_id`` that belong to this one's run. The
+        plan comes from ``note.pipeline`` written by the calibration run flow. ``task_rows``
+        are the executions' task results when the caller has read them; otherwise they are
+        read here, with their figure paths only for ``include_figures``.
         """
         note = execution.note or {}
         plan = note.get("pipeline")
@@ -72,25 +127,52 @@ class RunProgressReader:
         if not isinstance(planned, list) or not planned:
             return None
 
-        siblings = self._history_repo.list_by_flow_run_id(project_id, flow_run_id)
+        siblings: list[ExecutionHistoryRecord] = (
+            run_executions
+            if run_executions is not None
+            else _scoped_siblings(
+                execution, self._history_repo.list_by_flow_run_id(project_id, flow_run_id)
+            )
+        )
         reconcile_with_prefect(siblings, self._flow_runs)
+        entries: list[dict[str, Any]] = [entry for entry in planned if isinstance(entry, dict)]
+        keys = step_keys([(str(entry.get("name") or ""), _step_id(entry)) for entry in entries])
+        index_of = {
+            key: int(entry.get("index", 0)) for entry, key in zip(entries, keys, strict=True)
+        }
         by_index: dict[int, ExecutionHistoryRecord] = {}
         for doc in siblings:
             index = (doc.note or {}).get("step_index")
             if isinstance(index, int) and index not in by_index:
                 by_index[index] = doc
-
-        entries: list[dict[str, Any]] = [entry for entry in planned if isinstance(entry, dict)]
-        keys = step_keys([(str(entry.get("name") or ""), _step_id(entry)) for entry in entries])
+            for key in segment_step_keys(doc) or ():
+                step_index = index_of.get(key)
+                if step_index is not None and step_index not in by_index:
+                    by_index[step_index] = doc
         # Runs recorded before transform steps had executions mark none in their plan.
         records_transforms = plan.get(PLAN_RECORDS_TRANSFORMS) is True
+        if task_rows is None:
+            # Every started calibration step's tasks, in one query rather than one per step.
+            task_rows = self._task_results.list_progress_by_executions(
+                project_id=project_id,
+                execution_ids=list(
+                    dict.fromkeys(
+                        by_index[index].execution_id
+                        for entry in entries
+                        if _kind(entry) == "calibration"
+                        and (index := int(entry.get("index", 0))) in by_index
+                    )
+                ),
+                include_figures=include_figures,
+            )
 
         steps: list[RunStepProgress] = []
         any_open = False
         last_terminal: str | None = None
+        counted: set[str] = set()
         for entry, key in zip(entries, keys, strict=True):
             index = int(entry.get("index", 0))
-            kind = str(entry.get("kind") or "calibration")
+            kind = _kind(entry)
             started = by_index.get(index)
             base = RunStepProgress(
                 index=index,
@@ -104,12 +186,15 @@ class RunProgressReader:
             if started is None:
                 if kind == "transform" and not records_transforms:
                     base.status = "not_recorded"
+                elif kind == "barrier" and _passed_alone(index, steps, by_index):
+                    base.status = ExecutionStatusModel.COMPLETED.value
                 steps.append(base)
                 continue
-            if started.status in _OPEN_STEP_STATUSES:
+            if started.status in OPEN_STEP_STATUSES:
                 any_open = True
-            else:
+            elif started.execution_id not in counted:
                 last_terminal = started.status
+            counted.add(started.execution_id)
             if kind == "transform":
                 # No tasks: the execution's status and recorded outcome are the step's result.
                 steps.append(
@@ -122,18 +207,46 @@ class RunProgressReader:
                     )
                 )
                 continue
-            tasks = fetch_execution_tasks(self._task_results, project_id, started.execution_id)
-            finished = [t for t in tasks if t.status in ("completed", "failed")]
-            figures = [path for t in finished for path in (t.figure_path or [])]
+            if kind != "calibration":
+                record = read_filter_records(started.note).get(key) if kind == "filter" else None
+                steps.append(
+                    base.model_copy(
+                        update={
+                            "execution_id": started.execution_id,
+                            "status": taskless_step_status(
+                                started.status,
+                                steps[-1].status if steps else None,
+                                kind=kind,
+                                recorded=record is not None,
+                                passed=ran_after(
+                                    started, key, task_rows.get(started.execution_id, ())
+                                ),
+                            ),
+                            "filter_result": filter_result(record) if record else None,
+                        }
+                    )
+                )
+                continue
+            rows = task_rows.get(started.execution_id, [])
+            in_segment = segment_step_keys(started) is not None
+            if in_segment:
+                # The Execution ran this step with others: its own tasks only.
+                rows = [row for row in rows if row.step_id == key]
+            tasks = latest_attempts(rows)
+            step_status = segment_step_status if in_segment else lone_step_status
             steps.append(
                 base.model_copy(
                     update={
                         "execution_id": started.execution_id,
-                        "status": started.status,
-                        "task_total": len(tasks),
-                        "task_finished": len(finished),
-                        "task_failed": sum(1 for t in finished if t.status == "failed"),
-                        "figure_paths": figures,
+                        "status": step_status(started.status, tasks),
+                        **task_counts(tasks).model_dump(),
+                        "task_finished": sum(t.status in FINISHED_TASK_STATUSES for t in tasks),
+                        "figure_paths": [
+                            path
+                            for row in rows
+                            if row.status in ("completed", "failed")
+                            for path in row.figure_path
+                        ],
                     }
                 )
             )

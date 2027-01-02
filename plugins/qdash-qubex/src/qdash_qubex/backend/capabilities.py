@@ -6,13 +6,13 @@ import json
 import logging
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from typing_extensions import override
 
 from qdash.plugin_sdk import (
-    CalibrationNoteCapability,
     ConfigSyncCapability,
+    DeferredCalibrationNoteCapability,
     ParameterExportCapability,
     SessionModeCapability,
     WiringCapability,
@@ -24,11 +24,12 @@ from qdash_qubex.backend.configuration_mode import (
     TASK_CONFIGURATION_MODES,
     env_configuration_mode,
 )
+from qdash_qubex.backend.labels import note_entries_of_parameters, qid_to_label_from_chip
 from qdash_qubex.config.mux_mapping import check_qubex_mux_mapping
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Mapping, Sequence
 
     from qdash.plugin_sdk import MuxMappingProtocol, TaskDescriptorProtocol
     from qdash_qubex.backend.adapter import QubexBackend
@@ -183,7 +184,7 @@ class QubexParameterExport(ParameterExportCapability):
 
 
 @dataclass(frozen=True)
-class QubexCalibrationNotes(CalibrationNoteCapability):
+class QubexCalibrationNotes(DeferredCalibrationNoteCapability):
     """The project-scoped master calibration note of a Qubex backend.
 
     Qubex notes need the project the SDK signature leaves optional; an execution always has
@@ -193,30 +194,65 @@ class QubexCalibrationNotes(CalibrationNoteCapability):
     backend: QubexBackend
 
     @override
-    def update_note(
+    def extract_note(
         self,
-        username: str,
+        *,
         chip_id: str,
-        calib_dir: str,
         execution_id: str,
-        task_manager_id: str,
         project_id: str | None = None,
         qid: str | None = None,
         task: TaskDescriptorProtocol | None = None,
-    ) -> None:
-        """Publish the note through :meth:`QubexBackend.update_note`.
-
-        A task whose ``persist_calibration_note`` is false (see ``QubexTask``) publishes
-        nothing.
-        """
+    ) -> dict[str, Any] | None:
+        """The new entries of ``qid`` in the session's note; ``None`` for a task whose
+        ``persist_calibration_note`` is false (see ``QubexTask``)."""
         if task is not None and not getattr(task, "persist_calibration_note", True):
-            return
-        self.backend.update_note(
-            username=username,
+            return None
+        return self.backend.extract_note(
             chip_id=chip_id,
-            calib_dir=calib_dir,
-            execution_id=execution_id,
-            task_manager_id=task_manager_id,
             project_id=project_id,  # ty: ignore[invalid-argument-type]
             qid=qid,
+        )
+
+    @override
+    def publish_note(
+        self,
+        *,
+        note: Mapping[str, Any],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+    ) -> None:
+        """Merge ``note`` into the execution's master note."""
+        self.backend.publish_note(
+            note=note,
+            username=username,
+            chip_id=chip_id,
+            execution_id=execution_id,
+            project_id=project_id,  # ty: ignore[invalid-argument-type]
+        )
+
+    @override
+    def clear_note(
+        self,
+        *,
+        parameter_names: Sequence[str],
+        username: str,
+        chip_id: str,
+        execution_id: str,
+        project_id: str | None = None,
+        qid: str,
+    ) -> None:
+        """Remove the entries of ``parameter_names`` from the execution's master note."""
+        label = qid_to_label_from_chip(
+            qid,
+            project_id=project_id,  # ty: ignore[invalid-argument-type]
+            chip_id=chip_id,
+        )
+        self.publish_note(
+            note=note_entries_of_parameters(parameter_names, label),
+            username=username,
+            chip_id=chip_id,
+            execution_id=execution_id,
+            project_id=project_id,
         )

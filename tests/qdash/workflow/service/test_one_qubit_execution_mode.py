@@ -9,22 +9,21 @@ from typing import TYPE_CHECKING, Any, cast, get_type_hints
 import pytest
 from pydantic import TypeAdapter, ValidationError
 
+from qdash.datamodel.calibration_spec import CalibrationSpecTargets
 from qdash.datamodel.one_qubit_execution_mode import ONE_QUBIT_EXECUTION_MODES
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.execution import one_qubit_strategy as strategy_module
-from qdash.workflow.service.steps import (
+from qdash.workflow.execution.barriers import one_qubit_strategy as strategy_module
+from qdash.workflow.service.barriers import (
     BringUp,
-    ConfigureAll,
     OneQubit,
+    StepContext,
 )
-from qdash.workflow.service.steps.sequence import StepContext
-from qdash.workflow.service.targets import MuxTargets
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 from tests.qdash.workflow.template_modules import import_template
 
 if TYPE_CHECKING:
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 # Names used before the rename; they are no longer accepted anywhere.
 REMOVED = ["synchronized", "scheduled", "serial"]
@@ -70,21 +69,19 @@ def test_get_strategy_rejects_removed_and_unknown_names(value: str) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_step_defaults_are_unchanged() -> None:
-    assert OneQubit(tasks=RABI).execution_mode == "parallel_by_round"
+def test_bring_up_defaults_to_parallel_by_mux() -> None:
     assert BringUp().execution_mode == "parallel_by_mux"
 
 
 @pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
-@pytest.mark.parametrize("build", STEP_BUILDERS, ids=STEP_IDS)
-def test_steps_accept_every_canonical_mode(build: Any, mode: str) -> None:
-    assert build(execution_mode=mode).execution_mode == mode
+def test_bring_up_accepts_every_canonical_mode(mode: OneQubitExecutionMode) -> None:
+    assert BringUp(tasks=RABI, execution_mode=mode).execution_mode == mode
 
 
 @pytest.mark.parametrize("value", [*REMOVED, "fast"])
 @pytest.mark.parametrize("build", STEP_BUILDERS, ids=STEP_IDS)
 def test_steps_reject_removed_and_unknown_names(build: Any, value: str) -> None:
-    with pytest.raises(ValueError, match=f"Unknown execution_mode {value!r}"):
+    with pytest.raises(ValueError, match=f"execution_mode.*{value!r}"):
         build(execution_mode=value)
 
 
@@ -94,14 +91,25 @@ def test_steps_no_longer_take_a_mode_keyword(build: Any) -> None:
         build(mode="parallel_by_mux")
 
 
-def test_parallel_by_round_connects_in_isolated_workers_only() -> None:
-    assert OneQubit(tasks=RABI).connect_parent_backend is False
+def test_only_simultaneous_spectroscopy_connects_the_owner_runtime() -> None:
+    # The two hardware modes are the only ones the step runtime runs.
     assert OneQubit(tasks=RABI, execution_mode="parallel_batch").connect_parent_backend is False
-    assert OneQubit(tasks=RABI, execution_mode="parallel_by_mux").connect_parent_backend
-    assert OneQubit(tasks=RABI, execution_mode="sequential").connect_parent_backend
+    assert OneQubit(tasks=RABI, execution_mode="simultaneous_spectroscopy").connect_parent_backend
 
 
-@pytest.mark.parametrize("mode", ONE_QUBIT_EXECUTION_MODES)
+@pytest.mark.parametrize("mode", ["parallel_by_round", "parallel_by_mux", "sequential"])
+def test_a_one_qubit_barrier_refuses_a_scheduled_mode(mode: OneQubitExecutionMode) -> None:
+    with pytest.raises(ValueError, match="runs on the scheduler"):
+        OneQubit(tasks=RABI, execution_mode=mode)
+
+
+def test_a_one_qubit_barrier_needs_an_execution_mode() -> None:
+    build: Any = OneQubit
+    with pytest.raises(TypeError, match="execution_mode"):
+        build(tasks=RABI)
+
+
+@pytest.mark.parametrize("mode", ["parallel_batch", "simultaneous_spectroscopy"])
 def test_execute_dispatches_the_strategy_of_its_mode(
     monkeypatch: pytest.MonkeyPatch, mode: OneQubitExecutionMode
 ) -> None:
@@ -117,11 +125,11 @@ def test_execute_dispatches_the_strategy_of_its_mode(
 
     monkeypatch.setattr(strategy_module, "get_one_qubit_strategy", fake_get)
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
-    monkeypatch.setattr("qdash.workflow.service.steps.one_qubit.get_run_logger", lambda: logger)
+    monkeypatch.setattr("qdash.workflow.service.barriers.one_qubit.get_run_logger", lambda: logger)
     session = SimpleNamespace(chip_id="64Qv3", plan_digest=None)
 
     OneQubit(tasks=RABI, execution_mode=mode).execute(
-        cast("CalibrationRuntime", session), MuxTargets(mux_ids=[0]), StepContext()
+        cast("CalibrationRuntime", session), CalibrationSpecTargets(mux_ids=[0]), StepContext()
     )
 
     assert requested == [mode]
@@ -163,7 +171,7 @@ def _template(monkeypatch: pytest.MonkeyPatch, name: str) -> Any:
     def run(**kwargs: Any) -> str:
         steps = fn(username="alice", chip_id="64Q", **TEMPLATES[name][1], **kwargs)
         # ConfigureAll has no execution mode; the first measurement step carries it.
-        measured = next(step for step in steps if not isinstance(step, ConfigureAll))
+        measured = next(step for step in steps if step.type != "ConfigureAll")
         return str(measured.execution_mode)
 
     return run

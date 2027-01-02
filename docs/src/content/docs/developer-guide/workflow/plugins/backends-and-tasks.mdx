@@ -116,7 +116,10 @@ backend without a capability gets the behavior in the Default column.
 | `SessionModeCapability.task_mode(task_name)` | Single-task runs | `None` |
 | `BeforeTaskRunHook.before_task_run(task_name, qid)` | `TaskRunner`, just before a task measures; raising refuses the run | No check |
 | `CalibrationNoteCapability.update_note(..., task=...)` | `ResultSaver`, for accepted and rejected results; initialize any note in `prepare_for_execution` and inspect `task` for task-level opt-out | No calibration note |
+| `DeferredCalibrationNoteCapability.extract_note(..., task=...)`, `publish_note(note=...)` | Batched runs, instead of `update_note`: extracted where the task ran, published by the driver once it accepted the result; `connect()` must then start from the published note, and `extract_note` return only the entries changed since, because another worker may have published newer ones | The note is updated while the task runs |
+| `DeferredCalibrationNoteCapability.clear_note(parameter_names=..., qid=...)` | Batched runs, when a parameter is removed from the database because no value of it can be used | The published note keeps its entries |
 | `SharedResourceCapability.resource_keys`, `mode`, `lock_scope`, `lock_timeout_s`, `cross_process` | `ExecutionRunner`, which logs these fields with the backend name after `connect()` succeeds; the backend acquires and releases the lease itself | No shared resource; nothing is logged |
+| `BatchCapability.max_one_qubit_batch`, `max_two_qubit_batch`, `auto_batch_modes` | Workflow lowering and execution, which clamp every batch to the smaller of `BatchCapability` and the task's `BatchSpec` | Limit of 1 target per call; no automatic batching |
 
 `ParameterExportCapability` and `ConfigSyncCapability` are independent: a backend that writes
 parameter files the configuration repository does not track offers only the first.
@@ -201,31 +204,55 @@ class, `get_capabilities()`, or the manifest rather than adding a new method; se
 
 A backend describes which hardware each qubit and MUX uses with a `WiringIR`: sets of resource IDs
 per qubit (`qubit_resources`) and per MUX (`mux_resources`), plus optional tags. Two targets
-conflict when their resources overlap. Override `BaseBackend.load_wiring_ir(chip_id)` to convert
-native wiring into a `WiringIR`.
+conflict when their resources overlap. Override the `@classmethod` `BaseBackend.load_wiring_ir(cls, chip_id)`
+to convert native wiring into a `WiringIR` before any backend instance exists.
 
-Scheduler plugins implement `OneQubitSchedulerPlugin` or `TwoQubitSchedulerPlugin`: a `name` and
-a `plan(request)` method converting `OneQubitScheduleInput` or `TwoQubitScheduleInput` into a
-`SchedulePlan` of rounds. `ResourceConflictOneQubitScheduler` and
-`ResourceConflictTwoQubitScheduler` are QDash's defaults; they separate qubits on the same MUX,
-couplings sharing a qubit, and targets with overlapping `WiringIR` resources:
+For target selection and ranking, implement the `TargetPlanner` protocol
+(`name`, `supported_kinds`, and `plan(request: TargetPlanRequest) -> TargetPlan`, using
+`IdentityTargetPlanner` as the default fallback) and register it in `PluginSpec.target_planners`
+with `TargetPlannerSpec(name="my-lab-cr", target="my_lab.schedulers:MyLabCRPlanner")`.
+Override the `@classmethod` `BaseBackend.default_target_planner(cls, kind)` to return a default
+`TargetPlanner` instance when a step of that kind names no explicit `scheduler` (returning `None`
+falls back to `identity`).
+The retired `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, and `SchedulerSpec` contracts
+are no longer supported.
+The planner returns `selected_targets`, `excluded` (`ExcludedTarget`), optional `priorities`,
+optional `ordering_groups`, and optional `batch_hints` (to group compatible targets into one
+batch, such as by local slot or controller cluster); hardware exclusion, dependencies, and
+batch/concurrency limits remain enforced by the workflow `Scheduler` with its default
+`BatchPolicy`. The `qdash-qubex` plugin registers `qubex-cr`, `qubex-local-slot`, and
+`qubex-checkerboard` this way.
 
-```python
-from qdash.plugin_sdk import OneQubitScheduleInput, ResourceConflictOneQubitScheduler, WiringIR
+```python title="src/my_lab/schedulers.py"
+from qdash.plugin_sdk import TargetPlan, TargetPlanRequest
 
-# Qubits 0 and 1 share readout line 0; qubit 2 has its own line.
-wiring = WiringIR(
-    qubit_resources={"0": {"readout:line0"}, "1": {"readout:line0"}, "2": {"readout:line1"}}
-)
-plan = ResourceConflictOneQubitScheduler().plan(
-    OneQubitScheduleInput(chip_id="chip", qids=("0", "1", "2"), wiring=wiring)
-)
-assert plan.rounds == (("0", "2"), ("1",))
+
+class ClusterTargetPlanner:
+    name = "my-lab-cluster"
+    supported_kinds = frozenset({"one_qubit"})
+
+    def plan(self, request: TargetPlanRequest) -> TargetPlan:
+        selected = request.candidate_targets or tuple(sorted(request.candidate_qids))
+        wiring = request.wiring
+        # Group targets sharing a controller so BatchPolicy fuses them together.
+        hints = {
+            qid: (
+                f"ctrl:{sorted(resources)[0]}"
+                if wiring is not None and (resources := wiring.qubit_resources.get(qid))
+                else "ctrl:default"
+            )
+            for qid in selected
+        }
+        return TargetPlan(selected_targets=selected, batch_hints=hints)
 ```
 
-A backend selects its defaults with `default_one_qubit_scheduler_plugin()` and
-`default_two_qubit_scheduler_plugin()`, or a plugin registers a named scheduler with
-`SchedulerSpec(name="my-lab-1q", target="my_lab.scheduling:MyLabScheduler")`.
+A MUX-based backend (such as `qdash-qubex`) builds its `WiringIR` with `wiring_rows_to_ir()` and
+uses `TargetPlanner`s to encode slot or checkerboard priorities and CR orientation. A MUX-less
+multi-controller backend constructs `WiringIR(qubit_resources=...)` directly in `load_wiring_ir`
+and pairs `TargetPlan.batch_hints` with
+`BatchCapability(max_one_qubit_batch=8, auto_batch_modes=frozenset({"simultaneous"}))` so QDash
+automatically fuses compatible simultaneous measurements within each controller's limit without
+any custom scheduling policy.
 
 ### Use QDash's server services
 
@@ -515,6 +542,30 @@ without one runs one qid at a time; a batch of it fails with `NotImplementedErro
 hardware work. Defining `preprocess`, `batch_run`, or `extract_batch_raw_data` on a task raises
 `TypeError` when the class is created, because QDash no longer calls them: move their code to
 `resolve_inputs`, a `BatchRunner`, and the runner's `extract_raw_data`.
+
+#### Declare batch bounds and auto-batching
+
+A `BatchRunner` declares what one batch may hold through its `batch_spec` property, returning a
+`BatchSpec` (contract `1.5.0`), and a backend declares its hardware batch limits through a
+`BatchCapability` (contract `1.5.0`):
+
+| Type | Field | Meaning |
+| --- | --- | --- |
+| `BatchSpec` | `max_targets` | Maximum targets one batch measures (default `1`) |
+| `BatchSpec` | `mode` | `"simultaneous"` or `"session_sequential"` (default `"session_sequential"`) |
+| `BatchSpec` | `target_kind` | `"one_qubit"`, `"two_qubit"`, or `"any"` (default `"any"`) |
+| `BatchSpec` | `disjoint_resources` | When `True`, targets in one batch must not share any exclusive `WiringIR` resource (default `False`) |
+| `BatchCapability` | `max_one_qubit_batch` | Maximum qubits one 1Q batch holds (default `1`) |
+| `BatchCapability` | `max_two_qubit_batch` | Maximum couplings one 2Q batch holds (default `1`) |
+| `BatchCapability` | `auto_batch_modes` | `BatchMode` values fused automatically when a step leaves `batch` unset (default empty `frozenset()`) |
+
+QDash takes the smaller of `BatchSpec.max_targets` and the backend's `BatchCapability` bound for
+the target kind, and re-checks the runner's effective `BatchSpec` and `BatchCapability` before
+measuring on both local and Dask worker paths. When a step sets `batch=True`, QDash fuses
+compatible calls up to those bounds; when `batch=False` (or the call sets `fusable=False`), each
+target runs alone. When `batch` is unset, QDash fuses only runners whose `mode` is in
+`auto_batch_modes` (for example, `qdash-qubex` leaves `auto_batch_modes` empty so unset steps keep
+single-qubit measurement conditions unchanged).
 
 ### Return figures
 

@@ -253,6 +253,7 @@ class CalibrationNoteRepository(Protocol):
 
         Uses dot-notation paths (e.g., "note.rabi_params.Q024") so each
         worker only touches its own qubit paths without read-modify-write.
+        An entry that is None is removed; removing alone never creates a note.
 
         Parameters
         ----------

@@ -14,7 +14,7 @@ export interface TwoQubitStep {
     step_id?: (string | null) | undefined;
     /** Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. */
     tasks: QDashApi.TaskCall[];
-    /** automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written. */
+    /** automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic). */
     execution_mode?: QDashApi.TwoQubitStepExecutionMode | undefined;
     /** Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[["0", "1"], ["4", "5"]], [["8", "9"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split. */
     rounds?: (string[][][] | null) | undefined;
@@ -22,4 +22,12 @@ export interface TwoQubitStep {
     max_parallel_ops?: (number | null) | undefined;
     /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
     continue_on_failure?: boolean | undefined;
+    /** Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds. */
+    scheduler?: (string | null) | undefined;
+    /** Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds. */
+    scheduler_options?: (Record<string, unknown> | null) | undefined;
+    /** Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition. */
+    batch?: (boolean | null) | undefined;
+    /** step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds. */
+    targets_from?: (string | null) | undefined;
 }

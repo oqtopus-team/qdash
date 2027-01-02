@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { Fragment, type ReactNode, useEffect, useId, useState } from "react";
 
 import { Pause, Play } from "lucide-react";
 
@@ -11,6 +11,7 @@ import type {
   FlowExecutionPlanResponse,
 } from "@/schemas";
 
+import { WorkflowStepIcon } from "@/features/execution/WorkflowStepIcon";
 import {
   HelpAnimation,
   ONE_QUBIT_MEDIA,
@@ -149,6 +150,55 @@ function RoundTable({
   );
 }
 
+/** A line between steps where every target waits. */
+function WaitDivider({
+  kind,
+  title,
+  children,
+}: {
+  kind: string;
+  title: ReactNode;
+  children: ReactNode;
+}) {
+  return (
+    <li className="flex flex-col items-center gap-1 py-1 text-center">
+      <div className="divider my-0 h-auto w-full text-sm">
+        <span className="flex max-w-full shrink-0 flex-wrap items-center justify-center gap-2">
+          <WorkflowStepIcon kind={kind} className="text-base-content/60" />
+          {title}
+        </span>
+      </div>
+      <p className="text-sm text-base-content/70">{children}</p>
+    </li>
+  );
+}
+
+/** A `Barrier()`: no work of its own, so it is a line between the steps it separates. */
+function BarrierDivider({ step }: { step: ExecutionPlanStep }) {
+  const title = (
+    <>
+      <span className="font-medium">
+        {step.index}. {step.name}
+      </span>
+      <span className="badge badge-sm badge-outline font-mono">{step.type}</span>
+    </>
+  );
+  return (
+    <WaitDivider kind="explicit" title={title}>
+      {step.summary}
+    </WaitDivider>
+  );
+}
+
+/** What the source does not write as a step: `step` cannot be planned before this point. */
+function PlanningDivider({ step }: { step: ExecutionPlanStep }) {
+  return (
+    <WaitDivider kind="planning" title={<span className="font-medium">Planning boundary</span>}>
+      Every target waits here while the pairs of {step.name} are chosen.
+    </WaitDivider>
+  );
+}
+
 function StepCard({ step }: { step: ExecutionPlanStep }) {
   const scheduleLabel = SCHEDULE_LABEL[step.schedule];
   const issues = step.issues ?? [];
@@ -163,6 +213,11 @@ function StepCard({ step }: { step: ExecutionPlanStep }) {
         <span className="badge badge-sm badge-outline font-mono">{step.type}</span>
         {step.execution_mode && (
           <span className="badge badge-sm badge-ghost font-mono">{step.execution_mode}</span>
+        )}
+        {step.scheduler && (
+          <span className="badge badge-sm badge-ghost">
+            Planner: <span className="font-mono">{step.scheduler}</span>
+          </span>
         )}
         {scheduleLabel && (
           <span className={`badge badge-sm ${SCHEDULE_BADGE[step.schedule]}`}>{scheduleLabel}</span>
@@ -342,9 +397,15 @@ function PlanBody({ plan }: { plan: FlowExecutionPlanResponse }) {
             {formatTargets(run.targets)}
           </p>
           <ol className="flex flex-col gap-2">
-            {run.steps.map((step) => (
-              <StepCard key={`${runIndex}-${step.index}`} step={step} />
-            ))}
+            {run.steps.map((step) => {
+              const Item = step.type === "Barrier" ? BarrierDivider : StepCard;
+              return (
+                <Fragment key={`${runIndex}-${step.index}`}>
+                  {step.boundary === "planning" && <PlanningDivider step={step} />}
+                  <Item step={step} />
+                </Fragment>
+              );
+            })}
           </ol>
         </div>
       ))}

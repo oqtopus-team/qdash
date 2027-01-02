@@ -103,7 +103,7 @@ an earlier successful call in place of a failed last call.
 Filters with `call_id` read that exact call; without it, they read step status or `BringUp`'s
 step-level metrics. A `OneQubit` metric filter needs a call ID. Without `step`, filters read the
 latest earlier `OneQubit` or `BringUp` step; see
-[Filters](/developer-guide/workflow/calibration-pipeline/#filters). Filters use this run's results, not current
+[Filters and Barriers](/developer-guide/workflow/calibration-pipeline/#filters-and-barriers). Filters use this run's results, not current
 database values.
 Stored results can be queried by `execution_id`, `step_id`, and `call_id`.
 
@@ -115,7 +115,7 @@ are usable only when unambiguous; otherwise lookup fails. Re-execution is not an
 ## Entry points and testing
 
 `TaskCall` identity and settings live in `src/qdash/datamodel/task_call.py` and
-`src/qdash/datamodel/task_settings.py`; runtime execution, filtering, and snapshot matching live
-in `src/qdash/workflow/service/_internal/execution/call_runner.py`,
-`src/qdash/workflow/service/steps/filters.py`, and
-`src/qdash/workflow/engine/task/inputs/snapshot_loader.py`. Run `mise exec -- ./scripts/ci.sh test-workflow` after changes.
+`src/qdash/datamodel/task_settings.py`; runtime execution, condition-gate filtering, and snapshot
+matching live in `src/qdash/workflow/execution/barriers/call_runner.py`,
+`src/qdash/workflow/core/conditions.py`, and
+`src/qdash/workflow/execution/task/inputs/snapshot_loader.py`. Run `mise exec -- ./scripts/ci.sh test-workflow` after changes.

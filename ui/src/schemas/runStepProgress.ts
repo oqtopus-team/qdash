@@ -6,34 +6,44 @@
  * OpenAPI spec version: 0.0.1
  */
 import type { RunStepProgressExecutionId } from './runStepProgressExecutionId';
+import type { RunStepProgressFilterResult } from './runStepProgressFilterResult';
 import type { RunStepProgressStepId } from './runStepProgressStepId';
 import type { RunStepProgressTransform } from './runStepProgressTransform';
 
 /**
  * One planned step of a run and how far its execution got.
  *
- * Every step the run reaches, calibration or transform, has its own execution.
+ * A calibration or filter step shares its execution with the steps around it; a transform has
+ * its own.
  */
 export interface RunStepProgress {
+  /** Tasks recorded so far, one per call and target */
+  task_total?: number;
+  task_completed?: number;
+  task_failed?: number;
+  task_running?: number;
+  task_skipped?: number;
+  task_cancelled?: number;
   /** 1-based position in the calibration spec */
   index: number;
   name: string;
-  /** Plan-scoped step id; null for transforms and older runs */
+  /** Plan-scoped step id of a calibration step; null for others and older runs */
   step_id?: RunStepProgressStepId;
-  /** Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats */
+  /** Identifier of this step occurrence in the plan: the step_id of a calibration step; another step's name, suffixed with its index when the name repeats */
   key?: string;
   type?: string;
-  /** "calibration" or "transform" */
+  /** "calibration" measures; "filter" decides which qubits go on; "barrier" makes every target wait; "transform" plans later targets, and in older runs also filtered */
   kind?: string;
-  /** The step's own execution, once it has started */
+  /** The execution that runs the step, once it has started */
   execution_id?: RunStepProgressExecutionId;
-  /** The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions */
+  /** The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. A filter or barrier, which runs none, is "completed" once it was passed. "not_recorded" for a transform of a run recorded before transform steps had executions */
   status: string;
   /** A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms */
   transform?: RunStepProgressTransform;
-  task_total?: number;
+  /** What a filter step decided; null until its execution's steps ended and for other steps */
+  filter_result?: RunStepProgressFilterResult;
+  /** Tasks that completed, failed, were cancelled, or were skipped */
   task_finished?: number;
-  task_failed?: number;
-  /** Figures of the step's finished tasks, in task order */
+  /** Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out */
   figure_paths?: string[];
 }

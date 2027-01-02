@@ -1,163 +1,148 @@
-"""Automatic two-qubit steps group exactly the directed pairs of CouplingTargets."""
+"""``GenerateCRSchedule`` plans pairs with the backend's planner and groups them with its
+two-qubit scheduler plugin; the directed pairs of CouplingTargets run exactly as listed."""
 
 from __future__ import annotations
 
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any, ClassVar, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 
 from qdash.common.mux_mapping import MuxMapping
-from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.execution import parallel_tasks
-from qdash.workflow.service.steps import GenerateCRSchedule, TwoQubit
-from qdash.workflow.service.steps.sequence import StepContext
-from qdash.workflow.service.targets import CouplingTargets, QubitTargets
+from qdash.datamodel.calibration_spec import CalibrationSpecTargets
+from qdash.plugin_sdk import TargetPlan
+from qdash.workflow.planning import pair_planning
+from qdash.workflow.service.barriers import GenerateCRSchedule, StepContext
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
-CR = [TaskCall(name="CheckCrossResonance")]
 PAIRS = [("0", "1"), ("1", "0"), ("4", "5")]
 QUBITS = ["0", "1", "4", "5"]
-
-
-class Scheduler:
-    """Records the CRScheduler calls; each pair gets its own group."""
-
-    calls: ClassVar[list[tuple[str, Any, int, bool]]] = []
-
-    def __init__(self, *args: Any, mux_mapping: Any = None, **kwargs: Any) -> None:
-        self.mux_mapping = mux_mapping
-
-    def schedule_pairs(self, pairs: list[tuple[str, str]], max_parallel_ops: int = 10) -> Any:
-        Scheduler.calls.append(("schedule_pairs", list(pairs), max_parallel_ops, False))
-        return SimpleNamespace(parallel_groups=[[pair] for pair in pairs])
-
-    def generate(
-        self, candidate_qubits: list[str], max_parallel_ops: int = 10, inverse: bool = False
-    ) -> Any:
-        Scheduler.calls.append(("generate", list(candidate_qubits), max_parallel_ops, inverse))
-        return SimpleNamespace(parallel_groups=[[("0", "1")]])
+CHIP_COUPLINGS = {"0-1", "1-0", "4-5", "5-4", "8-9", "9-8"}
 
 
 @pytest.fixture
-def groups(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
-    """Groups handed to the worker processes, in order."""
-    ran: list[list[str]] = []
+def planned(monkeypatch: pytest.MonkeyPatch) -> list[dict[str, Any]]:
+    """The planner requests, answered with the couplings ``0-1``, ``4-5`` and ``8-9``; the
+    chip's couplings are :data:`CHIP_COUPLINGS` and its backend describes no wiring."""
+    requests: list[dict[str, Any]] = []
 
-    def run(coupling_qids: list[str], plan: Any, worker: Any) -> dict[str, Any]:
-        ran.append(list(coupling_qids))
-        return {pair: {"status": "success"} for pair in coupling_qids}
+    def plan_pairs(**kwargs: Any) -> TargetPlan:
+        requests.append(kwargs)
+        return TargetPlan(selected_targets=("0-1", "4-5", "8-9"))
 
-    Scheduler.calls = []
-    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", run)
-    monkeypatch.setattr("qdash.workflow.engine.CRScheduler", Scheduler)
+    monkeypatch.setattr(pair_planning, "plan_pairs", plan_pairs)
+    monkeypatch.setattr(
+        "qdash.workflow.service.round_checks.chip_coupling_ids",
+        lambda project_id, chip_id: set(CHIP_COUPLINGS),
+    )
+    monkeypatch.setattr(
+        "qdash.workflow.planning.wiring.load_backend_wiring_ir",
+        lambda chip_id, backend_name=None: None,
+    )
     logger = SimpleNamespace(info=lambda *_: None, warning=lambda *_: None)
-    monkeypatch.setattr("qdash.workflow.service.steps.two_qubit.get_run_logger", lambda: logger)
-    return ran
+    monkeypatch.setattr(
+        "qdash.workflow.service.barriers.cr_schedule.get_run_logger", lambda: logger
+    )
+    return requests
 
 
 def _session() -> CalibrationRuntime:
     session = SimpleNamespace(
         chip_id="chip",
-        backend_name="qubex",
+        backend_name="fake",
         username="alice",
         project_id="project",
-        plan_digest=None,
-        worker_spec=lambda: "worker",
         mux_mapping=MuxMapping.legacy(),
     )
-    session.record_stage_result = lambda name, result: None
     return cast("CalibrationRuntime", session)
 
 
-BUILDERS = {
-    "default_step_id": lambda **kw: TwoQubit(tasks=CR, **kw),
-    "named_step_id": lambda **kw: TwoQubit(step_id="cr_pairs", tasks=CR, **kw),
-}
+def _pairs(groups: list[list[tuple[str, str]]]) -> list[tuple[str, str]]:
+    return [pair for group in groups for pair in group]
 
 
-@pytest.mark.parametrize("build", BUILDERS.values(), ids=BUILDERS)
+def _shares_a_qubit(group: list[tuple[str, str]]) -> bool:
+    qubits = [qid for pair in group for qid in pair]
+    return len(qubits) != len(set(qubits))
+
+
 def test_target_pairs_run_in_their_direction_without_extra_pairs(
-    groups: list[list[str]], build: Any
+    planned: list[dict[str, Any]],
 ) -> None:
-    step = build(max_parallel_ops=3)
-    ctx = step.execute(_session(), CouplingTargets(PAIRS), StepContext(candidate_qids=QUBITS))
+    ctx = GenerateCRSchedule(max_parallel_ops=4).execute(
+        _session(), CalibrationSpecTargets(pairs=PAIRS), StepContext(candidate_qids=QUBITS)
+    )
 
-    # The scheduler groups exactly the listed pairs; nothing is generated from qubits.
-    assert Scheduler.calls == [("schedule_pairs", PAIRS, 3, False)]
-    assert groups == [["0-1"], ["1-0"], ["4-5"]]
-    assert sorted(ctx.get_step_result(step.resolved_step_id).couplings) == ["0-1", "1-0", "4-5"]
+    groups = ctx.metadata["cr_schedule"]
+    # Exactly the listed pairs, never generated from qubits, and none reversed.
+    assert planned == []
+    assert sorted(_pairs(groups)) == sorted(PAIRS)
+    assert not any(_shares_a_qubit(group) for group in groups)
+    assert sorted(ctx.candidate_couplings) == ["0-1", "1-0", "4-5"]
 
 
-@pytest.mark.parametrize("build", BUILDERS.values(), ids=BUILDERS)
-def test_pairs_of_filtered_qubits_are_left_out(groups: list[list[str]], build: Any) -> None:
-    step = build()
+def test_pairs_of_filtered_qubits_are_left_out(planned: list[dict[str, Any]]) -> None:
     ctx = StepContext(candidate_qids=["0", "1", "4"])  # A filter removed qubit 5.
 
-    step.execute(_session(), CouplingTargets(PAIRS), ctx)
+    GenerateCRSchedule().execute(_session(), CalibrationSpecTargets(pairs=PAIRS), ctx)
 
-    assert Scheduler.calls == [("schedule_pairs", [("0", "1"), ("1", "0")], 10, False)]
-    assert groups == [["0-1"], ["1-0"]]
-
-
-@pytest.mark.parametrize("build", BUILDERS.values(), ids=BUILDERS)
-def test_no_remaining_pair_runs_nothing(groups: list[list[str]], build: Any) -> None:
-    step = build()
-    ctx = step.execute(_session(), CouplingTargets(PAIRS), StepContext(candidate_qids=["0", "4"]))
-
-    assert Scheduler.calls == []
-    assert groups == []
-    assert ctx.get_step_result(step.resolved_step_id).couplings == {}
+    assert sorted(_pairs(ctx.metadata["cr_schedule"])) == [("0", "1"), ("1", "0")]
 
 
-def test_generated_groups_are_reused_and_never_resurrect_filtered_qubits(
-    groups: list[list[str]],
+def test_a_listed_pair_the_chip_does_not_couple_is_refused(
+    planned: list[dict[str, Any]],
 ) -> None:
-    session = _session()
-    targets = CouplingTargets(PAIRS)
-    ctx = GenerateCRSchedule(max_parallel_ops=4).execute(
-        session, targets, StepContext(candidate_qids=QUBITS)
-    )
-    assert Scheduler.calls == [("schedule_pairs", PAIRS, 4, False)]
-    assert ctx.candidate_couplings == ["0-1", "1-0", "4-5"]
-    assert ctx.metadata["cr_schedule"] == [[("0", "1")], [("1", "0")], [("4", "5")]]
-
-    ctx.candidate_qids = ["0", "1", "4"]  # A later filter removed qubit 5.
-    TwoQubit(tasks=CR).execute(session, targets, ctx)
-
-    # The groups are reused, not regrouped: the scheduler runs only once.
-    assert len(Scheduler.calls) == 1
-    assert groups == [["0-1"], ["1-0"]]
+    with pytest.raises(ValueError, match=r"not found on chip chip: \['0-4'\]"):
+        GenerateCRSchedule().execute(
+            _session(),
+            CalibrationSpecTargets(pairs=[("0", "1"), ("0", "4")]),
+            StepContext(candidate_qids=QUBITS),
+        )
 
 
-def test_inverse_is_rejected_for_coupling_targets(groups: list[list[str]]) -> None:
+def test_inverse_is_rejected_for_coupling_targets(planned: list[dict[str, Any]]) -> None:
     with pytest.raises(ValueError, match="inverse does not apply to CouplingTargets"):
         GenerateCRSchedule(inverse=True).execute(
-            _session(), CouplingTargets(PAIRS), StepContext(candidate_qids=QUBITS)
+            _session(), CalibrationSpecTargets(pairs=PAIRS), StepContext(candidate_qids=QUBITS)
         )
-    assert Scheduler.calls == []
+    assert planned == []
 
 
-def test_qubit_targets_still_generate_pairs_from_candidates(groups: list[list[str]]) -> None:
+def test_qubit_targets_plan_pairs_among_the_candidates(planned: list[dict[str, Any]]) -> None:
+    qubits = [*QUBITS, "8", "9"]
+
     ctx = GenerateCRSchedule(inverse=True).execute(
-        _session(), QubitTargets(QUBITS), StepContext(candidate_qids=QUBITS)
+        _session(), CalibrationSpecTargets(qids=qubits), StepContext(candidate_qids=qubits)
     )
-    TwoQubit(tasks=CR).execute(_session(), QubitTargets(QUBITS), ctx)
 
-    assert Scheduler.calls == [("generate", QUBITS, 10, True)]
-    assert groups == [["0-1"]]
+    [request] = planned
+    assert request["candidates"] == qubits
+    assert request["inverse"] is True
+    assert request["backend_name"] == "fake"
+    assert sorted(_pairs(ctx.metadata["cr_schedule"])) == [("0", "1"), ("4", "5"), ("8", "9")]
+    assert ctx.candidate_couplings is not None
+    assert sorted(ctx.candidate_couplings) == ["0-1", "4-5", "8-9"]
 
 
-def test_empty_generation_replaces_an_older_schedule(groups: list[list[str]]) -> None:
-    session = _session()
-    targets = CouplingTargets(PAIRS)
+def test_max_parallel_ops_caps_every_group(planned: list[dict[str, Any]]) -> None:
+    qubits = [*QUBITS, "8", "9"]
+
+    ctx = GenerateCRSchedule(max_parallel_ops=1).execute(
+        _session(), CalibrationSpecTargets(qids=qubits), StepContext(candidate_qids=qubits)
+    )
+
+    groups = ctx.metadata["cr_schedule"]
+    assert [len(group) for group in groups] == [1, 1, 1]
+    assert sorted(_pairs(groups)) == [("0", "1"), ("4", "5"), ("8", "9")]
+
+
+def test_empty_generation_replaces_an_older_schedule(planned: list[dict[str, Any]]) -> None:
     ctx = StepContext(candidate_qids=["0", "4"])
     ctx.metadata["cr_schedule"] = [[("0", "1")]]
-    GenerateCRSchedule().execute(session, targets, ctx)
+
+    GenerateCRSchedule().execute(_session(), CalibrationSpecTargets(pairs=PAIRS), ctx)
+
     assert ctx.metadata["cr_schedule"] == []
     assert ctx.candidate_couplings == []
-    TwoQubit(tasks=CR).execute(session, targets, ctx)
-    assert groups == []
-    assert Scheduler.calls == []

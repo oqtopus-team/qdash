@@ -6,15 +6,24 @@ the run identity and plan the run writes on every step:
 - ``step_index``: 1-based position in the run's plan.
 - ``step_key``: the step occurrence's identifier in the plan (see :func:`step_keys`).
 - ``step_kind``: ``"calibration"`` for a step that measures, ``"transform"`` for one that only
-  selects or plans (``FilterByStatus``, ``FilterByMetric``, ``GenerateCRSchedule``).
+  plans (``GenerateCRSchedule``), ``"filter"`` for filters that ran with no calibration step.
 - ``step_type``: the step's class name.
 - ``step_id``: a calibration step's plan-scoped ``step_id`` (filters reference it); transforms
-  have none.
+  and filters have none.
+
+One flow may run several specs, each a call of its own:
+
+- ``workflow_call_id``: the same on every Execution of one call, different for each call.
+- ``workflow_spec``: the normalized spec the call ran, on its first Execution only.
 
 A transform step also records its outcome under ``transform_result``
 (:class:`TransformStepRecord`). Executions recorded before transforms had their own
 Execution carry none of the ``step_kind``, ``step_key`` or ``transform_result`` keys; nothing
 is inferred for them.
+
+Filters run with the steps around them, so they share those steps' Execution. Its
+``filter_results`` maps each filter's step key to what it decided (:class:`FilterRecord`),
+written once the steps and filters of the Execution ended.
 """
 
 from __future__ import annotations
@@ -22,19 +31,24 @@ from __future__ import annotations
 from collections import Counter
 from typing import TYPE_CHECKING, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, computed_field
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
 
 __all__ = [
+    "NOTE_FILTER_RESULTS",
     "NOTE_STEP_KEY",
     "NOTE_STEP_KIND",
     "NOTE_STEP_TYPE",
     "NOTE_TRANSFORM_RESULT",
+    "NOTE_WORKFLOW_CALL_ID",
+    "NOTE_WORKFLOW_SPEC",
     "PLAN_RECORDS_TRANSFORMS",
     "ExcludedTarget",
+    "FilterRecord",
     "TransformStepRecord",
+    "read_filter_records",
     "read_transform_record",
     "step_keys",
 ]
@@ -43,6 +57,9 @@ NOTE_STEP_KEY = "step_key"
 NOTE_STEP_KIND = "step_kind"
 NOTE_STEP_TYPE = "step_type"
 NOTE_TRANSFORM_RESULT = "transform_result"
+NOTE_FILTER_RESULTS = "filter_results"
+NOTE_WORKFLOW_CALL_ID = "workflow_call_id"
+NOTE_WORKFLOW_SPEC = "workflow_spec"
 PLAN_RECORDS_TRANSFORMS = "records_transform_steps"
 """Key of ``note.pipeline`` set by workers that record every transform in an Execution.
 
@@ -60,6 +77,43 @@ class ExcludedTarget(BaseModel):
 
     target: str = Field(description="Qubit ID the filter removed from the candidates")
     reason: str = Field(description="Why it did not pass, read from the source result")
+
+
+class FilterRecord(BaseModel):
+    """What one filter of a run decided, qubit by qubit.
+
+    ``input_qids`` are the candidates earlier filters left; each is eligible, excluded with a
+    reason, or pending (the run ended before its result was known, so it is no candidate).
+    """
+
+    model_config = ConfigDict(extra="ignore")
+
+    condition: Literal["status", "metric"] = Field(description="What the filter compares")
+    source_step: str = Field(description="Key of the step whose results it reads")
+    source_call_id: str | None = Field(
+        default=None, description="Call it reads; null for every call of the step"
+    )
+    metric: str | None = Field(default=None, description="FilterByMetric: the metric compared")
+    threshold: float | None = Field(default=None, description="FilterByMetric: minimum kept")
+    input_qids: list[str] = Field(default_factory=list, description="Candidates it decided on")
+    eligible_qids: list[str] = Field(default_factory=list, description="Candidates it kept")
+    excluded: list[ExcludedTarget] = Field(
+        default_factory=list, description="Each candidate it removed, with the reason"
+    )
+    pending_qids: list[str] = Field(
+        default_factory=list, description="Candidates it never decided on"
+    )
+
+    @computed_field
+    @property
+    def counts(self) -> dict[str, int]:
+        """How many candidates went in and how each of them ended."""
+        return {
+            "input": len(self.input_qids),
+            "eligible": len(self.eligible_qids),
+            "excluded": len(self.excluded),
+            "pending": len(self.pending_qids),
+        }
 
 
 class TransformStepRecord(BaseModel):
@@ -121,6 +175,21 @@ def read_transform_record(note: dict[str, Any] | None) -> TransformStepRecord | 
         return TransformStepRecord.model_validate(raw)
     except ValidationError:
         return None
+
+
+def read_filter_records(note: dict[str, Any] | None) -> dict[str, FilterRecord]:
+    """What each filter recorded in an Execution note decided, by step key.
+
+    Empty until the Execution's steps ended; an unreadable entry is left out.
+    """
+    raw = (note or {}).get(NOTE_FILTER_RESULTS)
+    records: dict[str, FilterRecord] = {}
+    for key, entry in raw.items() if isinstance(raw, dict) else ():
+        try:
+            records[str(key)] = FilterRecord.model_validate(entry)
+        except ValidationError:
+            continue
+    return records
 
 
 def step_keys(steps: Sequence[tuple[str, str | None]]) -> list[str]:

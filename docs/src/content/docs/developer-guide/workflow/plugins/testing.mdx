@@ -119,6 +119,53 @@ so the test fails if the spec module ever imports them.
 | `assert_knowledge_conforms` | A `KnowledgeSpec` root resolves as QDash resolves it, to a `task-knowledge.json` or a directory of `task.md` task directories; returns the path |
 | `assert_task_catalog_conforms` | A `BackendSpec.task_catalog` or `TaskSpec.catalog` reference resolves to valid catalog entries for the backend; returns the task names |
 
+## Test a `TargetPlanner` without the server
+
+A `TargetPlanner` depends only on `qdash.plugin_sdk`, so its selection, priorities, exclusions,
+and `batch_hints` can be unit-tested directly against `TargetPlanRequest`, `TopologyView`, and
+`WiringIR`:
+
+```python title="tests/test_target_planner.py"
+from qdash.plugin_sdk import TargetPlanRequest, TopologyView, WiringIR
+
+from my_lab.schedulers import ClusterTargetPlanner
+
+
+def test_cluster_planner_groups_by_controller() -> None:
+    request = TargetPlanRequest(
+        chip_id="lab-chip",
+        operation_kind="one_qubit",
+        candidate_qids=frozenset({"0", "1", "2"}),
+        topology=TopologyView(qubits=("0", "1", "2"), couplings=()),
+        wiring=WiringIR(
+            qubit_resources={"0": frozenset({"c0"}), "1": frozenset({"c0"}), "2": frozenset({"c1"})}
+        ),
+    )
+
+    plan = ClusterTargetPlanner().plan(request)
+
+    assert plan.selected_targets == ("0", "1", "2")
+    assert plan.batch_hints == {"0": "ctrl:c0", "1": "ctrl:c0", "2": "ctrl:c1"}
+
+
+def test_cluster_planner_respects_explicit_candidate_targets() -> None:
+    request = TargetPlanRequest(
+        chip_id="lab-chip",
+        operation_kind="one_qubit",
+        candidate_targets=("2", "0"),
+        candidate_qids=frozenset({"0", "1", "2"}),
+        topology=TopologyView(qubits=("0", "1", "2"), couplings=()),
+        wiring=WiringIR(
+            qubit_resources={"0": frozenset({"c0"}), "1": frozenset({"c0"}), "2": frozenset({"c1"})}
+        ),
+    )
+
+    plan = ClusterTargetPlanner().plan(request)
+
+    assert plan.selected_targets == ("2", "0")
+    assert plan.batch_hints == {"2": "ctrl:c1", "0": "ctrl:c0"}
+```
+
 The kit finds the tasks of a module by the rule in
 [Tasks a module contributes](/developer-guide/workflow/plugins/manifest-and-resources/#tasks-a-module-contributes),
 as the worker does. `isolated_task_registry(...)` forgets the named packages' modules imported

@@ -21,7 +21,6 @@ from typing import Any
 
 from qdash.calibration import (
     CalibrationTargets,
-    GenerateCRSchedule,
     MuxTargets,
     OneQubit,
     OneQubitExecutionMode,
@@ -91,9 +90,12 @@ def coherence_limit(
             tasks=[TaskCall(name="Check1QGateCoherenceLimit", run={"drag_hpi_duration": 16})],
             execution_mode=execution_mode,
         ),
-        # 2Q coherence limit
-        GenerateCRSchedule(),
-        TwoQubit(step_id="coherence_limit_2q", tasks=[TaskCall(name="Check2QGateCoherenceLimit")]),
+        # 2Q coherence limit on the CR pairs qubex-cr selects
+        TwoQubit(
+            step_id="coherence_limit_2q",
+            tasks=[TaskCall(name="Check2QGateCoherenceLimit")],
+            scheduler="qubex-cr",
+        ),
     ]
 
     # =========================================================================

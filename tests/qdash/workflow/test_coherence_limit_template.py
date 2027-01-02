@@ -6,8 +6,11 @@ import importlib
 
 import pytest
 
-from qdash.workflow.service.steps import GenerateCRSchedule, OneQubit, TwoQubit
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.datamodel.calibration_spec import (
+    OneQubitStep,
+    TwoQubitStep,
+    step_name,
+)
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -30,13 +33,14 @@ def test_coherence_limit_sets_the_1q_gate_duration_on_its_call() -> None:
         username="alice", chip_id="64Q", qids=["0", "1"], execution_mode="sequential"
     )
 
-    one_qubit, schedule, two_qubit = result["steps"]
-    assert isinstance(one_qubit, OneQubit)
-    assert one_qubit.name == "coherence_limit_1q"
+    one_qubit, two_qubit = result["steps"]
+    assert isinstance(one_qubit, OneQubitStep)
+    assert step_name(one_qubit) == "coherence_limit_1q"
     assert one_qubit.execution_mode == "sequential"
-    assert isinstance(schedule, GenerateCRSchedule)
-    assert isinstance(two_qubit, TwoQubit)
-    assert two_qubit.name == "coherence_limit_2q"
+    assert isinstance(two_qubit, TwoQubitStep)
+    assert step_name(two_qubit) == "coherence_limit_2q"
+    # The qubex-cr planner selects the pairs on Workflow Core V2.
+    assert result["definitions"][1].scheduler == "qubex-cr"
     assert effective_settings(one_qubit.tasks) == [
         ("Check1QGateCoherenceLimit", settings(run={"drag_hpi_duration": 16})),
     ]
@@ -50,12 +54,12 @@ def test_coherence_limit_prefers_mux_targets_and_requires_targets() -> None:
         username="alice", chip_id="64Q", mux_ids=[0], exclude_qids=["2"], qids=["8"]
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0]
     assert result["targets"].exclude_qids == ["2"]
     assert result["steps"][0].execution_mode == "parallel_by_mux"
 
     qubits = coherence_limit_module.coherence_limit(username="alice", chip_id="64Q", qids=["0"])
-    assert isinstance(qubits["targets"], QubitTargets)
+    assert qubits["targets"].kind == "qids"
     with pytest.raises(ValueError, match="mux_ids or qids is required"):
         coherence_limit_module.coherence_limit(username="alice", chip_id="64Q")

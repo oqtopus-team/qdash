@@ -98,7 +98,7 @@ const steps: CalibrationSpecStepsItem[] = [oneQubit({ step_id: "coherence", task
 const runParameters = { readout_duration: 1024, interval: 262_144 };
 
 const expectedSpec = {
-  spec_version: 3,
+  spec_version: 4,
   targets: { qids: ["0", "1"] },
   steps: [
     {
@@ -198,7 +198,7 @@ describe("QDash SDK session", () => {
 });
 
 describe("Chip calibration", () => {
-  it("validates with the spec version 3 wire payload and dispatches nothing", async () => {
+  it("validates with the spec version 4 wire payload and dispatches nothing", async () => {
     const { fetch, requests } = server({
       "POST /calibration-runs/validate": [
         { body: { valid: true, backend_name: "qubex", problems: [] } },
@@ -238,7 +238,7 @@ describe("Chip calibration", () => {
       chip_id: "16Q",
       backend_name: "qubex_emulator",
       spec: {
-        spec_version: 3,
+        spec_version: 4,
         name: "coherence-t1-t2echo",
         targets: { mux_ids: [0, 1], exclude_qids: ["5"] },
         steps: expectedSpec.steps,

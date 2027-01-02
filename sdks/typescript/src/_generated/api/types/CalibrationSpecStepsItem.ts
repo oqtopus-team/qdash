@@ -3,6 +3,7 @@
 import type * as QDashApi from "../index.js";
 
 export type CalibrationSpecStepsItem =
+    | QDashApi.CalibrationSpecStepsItem.Barrier
     | QDashApi.CalibrationSpecStepsItem.BringUp
     | QDashApi.CalibrationSpecStepsItem.ConfigureAll
     | QDashApi.CalibrationSpecStepsItem.FilterByMetric
@@ -12,6 +13,10 @@ export type CalibrationSpecStepsItem =
     | QDashApi.CalibrationSpecStepsItem.TwoQubit;
 
 export namespace CalibrationSpecStepsItem {
+    export interface Barrier extends QDashApi.BarrierStep {
+        type: "Barrier";
+    }
+
     export interface BringUp extends QDashApi.BringUpStep {
         type: "BringUp";
     }

@@ -6,17 +6,16 @@ from unittest.mock import MagicMock
 import pytest
 
 from qdash.calibration import sweep
-from qdash.workflow.service.steps import (
-    ConfigureAll,
-    FilterByMetric,
-    FilterByStatus,
-    GenerateCRSchedule,
-    OneQubit,
-    StepContext,
-    StepSequence,
-    TwoQubit,
+from qdash.datamodel.calibration_spec import (
+    ConfigureAllStep,
+    FilterByMetricStep,
+    FilterByStatusStep,
+    OneQubitStep,
+    TwoQubitStep,
+    step_id,
 )
-from qdash.workflow.service.targets import MuxTargets
+from qdash.workflow.service.barriers import StepContext
+from qdash.workflow.service.spec_conversion import build_barrier_step
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -38,19 +37,18 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
         mux_ids=[0],
     )
 
-    assert isinstance(result["targets"], MuxTargets)
+    assert result["targets"].kind == "mux_ids"
     assert result["targets"].mux_ids == [0]
 
     steps = result["steps"]
     assert [type(step) for step in steps] == [
-        ConfigureAll,
-        OneQubit,
-        FilterByStatus,
-        ConfigureAll,
-        OneQubit,
-        FilterByMetric,
-        GenerateCRSchedule,
-        TwoQubit,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByStatusStep,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByMetricStep,
+        TwoQubitStep,
     ]
 
     # The steps keep the former step ids, and the X90 filter reads the fine-tune IRB call.
@@ -61,7 +59,11 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
     assert metric_filter.step == "one_qubit_fine_tune"
     assert metric_filter.call_id == "X90InterleavedRandomizedBenchmarking"
     assert metric_filter.metric == "x90_gate_fidelity"
-    assert steps[7].step_id == "two_qubit_calibration"
+    assert steps[6].step_id == "two_qubit_calibration"
+    two_qubit = result["definitions"][6]
+    assert two_qubit.scheduler == "qubex-cr"
+    assert two_qubit.scheduler_options == {"inverse": False}
+    assert two_qubit.max_parallel_ops == 10
 
     one_qubit_check = steps[1]
     assert names(one_qubit_check.tasks) == [
@@ -80,8 +82,8 @@ def test_fast_full_calibration_uses_shortened_one_qubit_steps(monkeypatch) -> No
     assert "Check1QGateCoherenceLimit" not in names(one_qubit_fine_tune.tasks)
 
     # The fast template keeps its explicit order while omitting the expensive coherence task.
-    assert names(steps[7].tasks) == names(fast_full_module.FAST_2Q_TASKS)
-    assert "Check2QGateCoherenceLimit" not in names(steps[7].tasks)
+    assert names(steps[6].tasks) == names(fast_full_module.FAST_2Q_TASKS)
+    assert "Check2QGateCoherenceLimit" not in names(steps[6].tasks)
 
 
 def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> None:
@@ -91,21 +93,20 @@ def test_fast_full_calibration_reconfigures_before_fine_tune(monkeypatch) -> Non
         "steps"
     ]
 
-    # The repeated ConfigureAll needs its own step_id for the plan to validate.
-    StepSequence(steps)
-    configure_steps = [step for step in steps if isinstance(step, ConfigureAll)]
-    assert [step.resolved_step_id for step in configure_steps] == [
+    # The repeated ConfigureAll needs its own step_id for the spec to validate.
+    configure_steps = [step for step in steps if isinstance(step, ConfigureAllStep)]
+    assert [step_id(step) for step in configure_steps] == [
         "configure_all",
         "configure_all_before_fine_tune",
     ]
     second = steps.index(configure_steps[1])
-    assert isinstance(steps[second - 1], FilterByStatus)
-    assert isinstance(steps[second + 1], OneQubit)
+    assert isinstance(steps[second - 1], FilterByStatusStep)
+    assert isinstance(steps[second + 1], OneQubitStep)
 
 
 def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkeypatch) -> None:
     install_fake_session(monkeypatch, fast_full_module, FakeSession)
-    monkeypatch.setattr("qdash.workflow.service.steps.box_setup.get_run_logger", MagicMock)
+    monkeypatch.setattr("qdash.workflow.service.barriers.box_setup.get_run_logger", MagicMock)
 
     result = fast_full_module.fast_full_calibration(username="alice", chip_id="64Q", mux_ids=[0, 1])
     second_configure = result["steps"][3]
@@ -113,7 +114,7 @@ def test_fast_full_calibration_second_configure_keeps_filtered_candidates(monkey
     session.plan_digest = None
     ctx = StepContext(candidate_qids=["0", "5"])
 
-    ctx = second_configure.execute(session, result["targets"], ctx)
+    ctx = build_barrier_step(second_configure).execute(session, result["targets"], ctx)
 
     # Every selected MUX is reconfigured, but only the filtered qubits move on.
     _, kwargs = session.execute_task.call_args

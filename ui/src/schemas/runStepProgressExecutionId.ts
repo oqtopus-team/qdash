@@ -7,6 +7,6 @@
  */
 
 /**
- * The step's own execution, once it has started
+ * The execution that runs the step, once it has started
  */
 export type RunStepProgressExecutionId = string | null;

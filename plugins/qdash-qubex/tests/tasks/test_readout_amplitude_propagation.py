@@ -1,7 +1,7 @@
 import pytest
 
+from qdash.datamodel.calibration_spec import BRINGUP_TASKS as DEFAULT_BRINGUP_CALLS
 from qdash.plugin_sdk import InputParameterModel
-from qdash.workflow.service.tasks import BRINGUP_TASKS as DEFAULT_BRINGUP_CALLS
 from qdash_qubex import params
 from qdash_qubex.tasks.cw.check_control_amplitude import CheckControlAmplitude
 from qdash_qubex.tasks.cw.check_qubit_spectroscopy import CheckQubitSpectroscopy

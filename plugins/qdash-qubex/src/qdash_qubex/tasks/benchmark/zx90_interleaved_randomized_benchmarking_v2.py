@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import cached_property
 from typing import TYPE_CHECKING, ClassVar
 
 from qubex.experiment.experiment_constants import CALIBRATION_SHOTS
@@ -18,6 +19,7 @@ from qdash.plugin_sdk import (
     outputs,
 )
 from qdash_qubex import params
+from qdash_qubex.tasks._multiplexed.two_qubit import TwoQubitBatchRunner
 from qdash_qubex.tasks.base import readout_duration_run_parameter
 from qdash_qubex.tasks.benchmark.paired_interleaved_randomized_benchmarking import (
     PairedIRBTask,
@@ -104,6 +106,12 @@ class ZX90InterleavedRandomizedBenchmarkingV2(PairedIRBTask):
     output_spec: ClassVar[dict[str, OutputParameterSpec]] = outputs(
         params.zx90_gate_fidelity_v2.role("coupling"),
     )
+
+    @cached_property
+    @override
+    def batch_runner(self) -> TwoQubitBatchRunner:
+        """Runs a batch of couplings in one session, saving the note once at its end."""
+        return TwoQubitBatchRunner(self)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

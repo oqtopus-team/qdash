@@ -24,6 +24,7 @@ packages:
 from typing import TYPE_CHECKING, Any
 
 from qdash.calibration import (
+    Barrier,
     BringUp,
     CalibrationResult,
     CalibrationRunError,
@@ -51,6 +52,7 @@ from qdash.calibration.steps import removed_step_getattr
 from qdash.sdk.calibration_spec import CalibrationSpec
 
 __all__ = [
+    "Barrier",
     "BringUp",
     "CalibrationResult",
     "CalibrationRunError",

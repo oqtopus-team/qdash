@@ -95,6 +95,8 @@ IGNORED_PARAMS: dict[str, list[str]] = {
     "*": [
         "end_at",
         "include_archived",
+        "include_qids",
+        "include_tasks",
         "limit",
         "start_at",
         "start_from",
@@ -606,6 +608,7 @@ def record_executions(rec: Recorder, chip_id: str, dates: list[str]) -> list[Jso
     details = []
     for execution_id in execution_ids[:MAX_EXECUTIONS]:
         details.append(rec.get(f"/executions/{execution_id}"))
+        rec.get(f"/executions/{execution_id}/graph")
         rec.try_get(f"/executions/{execution_id}/triage")
     for after, before in pairwise(execution_ids[: MAX_EXECUTIONS + 1]):
         rec.try_get(
@@ -616,8 +619,12 @@ def record_executions(rec: Recorder, chip_id: str, dates: list[str]) -> list[Jso
     sessions = rec.try_get("/calibration-sessions", {"limit": 50})
     for session_id in names(sessions.get("items", []), "calibration_session_id"):
         base = f"/calibration-sessions/{session_id}"
-        for suffix in ("", "/decisions", "/audit"):
+        session = rec.try_get(base)
+        for suffix in ("/decisions", "/audit"):
             rec.try_get(f"{base}{suffix}")
+        # The session page and the pages of a run's executions show its planned workflow.
+        for run_id in names(session.get("runs", []), "run_id"):
+            rec.try_get(f"{base}/runs/{run_id}")
     return details
 
 

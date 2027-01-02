@@ -44,6 +44,7 @@ _OPTION_KEYS: Final = frozenset(
         "quam_wiring",
         "quam_root_class",
         "qubit_map",
+        "max_batch_qubits",
         "lock_scope",
         "lock_dir",
         "lock_timeout_s",
@@ -73,6 +74,8 @@ class QMBackendOptions:
             Without it, the runtime uses the ``__class__`` the state records.
         qubit_map: QDash qid to QuAM qubit name. An unmapped numeric qid ``"N"`` becomes
             ``"qN"``, and a qid that is already a QuAM qubit name passes through.
+        max_batch_qubits: The most qubits one QUA program measures simultaneously, at
+            least 2; ``None`` allows every qubit of the QuAM state.
         lock_scope: ``"execution"`` claims the cluster for each program and releases it
             after the results are fetched, so other users run between QDash tasks;
             ``"session"`` claims it from connect to disconnect.
@@ -94,6 +97,7 @@ class QMBackendOptions:
     quam_wiring: str | Mapping[str, Any] | None = None
     quam_root_class: str | None = None
     qubit_map: Mapping[str, str] = field(default_factory=dict)
+    max_batch_qubits: int | None = None
     lock_scope: LockScope = "execution"
     lock_dir: str | None = None
     lock_timeout_s: float = DEFAULT_LOCK_TIMEOUT_S
@@ -134,6 +138,7 @@ class QMBackendOptions:
             quam_wiring=_document_source(options, "quam_wiring"),
             quam_root_class=root_class,
             qubit_map=_qubit_map(options),
+            max_batch_qubits=_optional_batch_bound(options),
             lock_scope="session" if lock_scope == "session" else "execution",
             lock_dir=_optional_str(options, "lock_dir"),
             lock_timeout_s=_seconds(options, "lock_timeout_s", DEFAULT_LOCK_TIMEOUT_S),
@@ -208,6 +213,17 @@ def _optional_port(options: Mapping[str, Any]) -> int | None:
         return None
     if isinstance(value, bool) or not isinstance(value, int) or not 0 < value < 65536:
         raise ValueError(f"backend_options.port must be an integer port number, got {value!r}")
+    return value
+
+
+def _optional_batch_bound(options: Mapping[str, Any]) -> int | None:
+    value = options.get("max_batch_qubits")
+    if value is None:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 2:
+        raise ValueError(
+            f"backend_options.max_batch_qubits must be an integer of at least 2, got {value!r}"
+        )
     return value
 
 

@@ -23,7 +23,7 @@ from qdash_qubex.task_catalog_helpers import (
     READOUT_DURATION_DESCRIPTION,
 )
 from qdash_qubex.tasks._runtime import context_restore
-from qdash_qubex.tasks._runtime.batch_errors import batch_note_save
+from qdash_qubex.tasks._runtime.batch_errors import batch_note_save, defer_note_save
 from qdash_qubex.tasks._runtime.context_restore import (
     CR_CONTEXT_INPUTS,
     EF_RABI_CONTEXT_PARAMETERS,
@@ -475,12 +475,16 @@ class QubexTask(BaseTask):
         Within a one-qubit batch's ``measured_batch_scope`` every save follows a
         completed measurement, so a failed write becomes ``CalibrationNoteSaveError``,
         which QDash does not retry MUX by MUX. Elsewhere the error passes as raised.
+        A batch that runs each target with ``run`` holds the saves back and saves once
+        at its end (see ``deferred_note_saves``).
 
         Args:
         ----
             backend: Qubex backend object
 
         """
+        if defer_note_save(self):
+            return
         with batch_note_save(self, self.name):
             exp = self.get_experiment(backend)
             exp.calib_note.save()

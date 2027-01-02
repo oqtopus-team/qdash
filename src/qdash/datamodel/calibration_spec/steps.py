@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from functools import partial
 from typing import Annotated, Any, Literal
 
 from pydantic import (
@@ -9,19 +10,24 @@ from pydantic import (
     ConfigDict,
     Field,
     SerializerFunctionWrapHandler,
+    StrictBool,
     StrictInt,
     field_validator,
     model_serializer,
     model_validator,
 )
 
-from qdash.common.manual_rounds import pair_rounds_for_mode, qubit_rounds_for_mode
+from qdash.calibration.steps import HARDWARE_BATCH_MODES
+from qdash.common.manual_rounds import mode_for_rounds, pair_rounds_for_mode, qubit_rounds_for_mode
 from qdash.datamodel.calibration_spec.defaults import STEP_ID_PATTERN, configure_all_call
-from qdash.datamodel.calibration_spec.targets import QubitIdPair  # noqa: TC001 - Pydantic field
+from qdash.datamodel.calibration_spec.targets import (
+    QubitIdPair,
+    ordered_rounds,
+)
 
 # Runtime imports: Pydantic validates execution_mode against these Literals.
 from qdash.datamodel.one_qubit_execution_mode import (  # noqa: TC001 - Pydantic field
-    OneQubitExecutionMode,
+    BringUpExecutionMode,
     OneQubitStepExecutionMode,
 )
 from qdash.datamodel.task_call import CALL_ID_PATTERN, TaskCall, normalize_calls
@@ -52,10 +58,13 @@ _EXECUTION_MODE_DESCRIPTION = (
     "parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after "
     "another, each MUX advancing independently. sequential: one MUX and one qubit at a time. "
     "simultaneous_spectroscopy: experimental batch spectroscopy. "
-    "manual: run the rounds listed in `rounds` exactly as written."
+    "manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the "
+    "mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 "
+    "step runtime runs parallel_by_round)."
 )
 _QUBIT_ROUNDS_DESCRIPTION = (
-    "Required with execution_mode manual and rejected otherwise: the rounds in run order, "
+    "Required with execution_mode manual, which listing them with the mode omitted or auto "
+    "selects, and rejected otherwise: the rounds in run order, "
     'each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in '
     "parallel and the next round starts after all of them finish. A qubit appears in one "
     "round only, the qubits of a round use different MUXes, and the rounds must name exactly "
@@ -70,7 +79,9 @@ _PAIR_ROUNDS_DESCRIPTION = (
 )
 _TWO_QUBIT_MODE_DESCRIPTION = (
     "automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the "
-    "candidate qubits. manual: run the pairs listed in `rounds` exactly as written."
+    "candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing "
+    "`rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the "
+    "step's target planner (the V1 step runtime runs automatic)."
 )
 _MAX_PARALLEL_OPS_DESCRIPTION = (
     f"Pairs per automatically generated CR group; omitted or null uses "
@@ -92,6 +103,85 @@ def _check_pair_rounds(step: Any) -> Any:
     pair_rounds_for_mode(
         step.execution_mode, step.rounds, step.max_parallel_ops, step=step_name(step)
     )
+    return step
+
+
+_SCHEDULER_PATTERN = r"^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+_SCHEDULER_DESCRIPTION = (
+    "Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "
+    '"qubex-cr" or "qubex-local-slot". Omitted: the backend\'s default planner, else every '
+    "candidate as given. The V1 step runtime ignores it. Rejected with manual rounds."
+)
+_SCHEDULER_OPTIONS_DESCRIPTION = (
+    'Settings for the step\'s target planner, e.g. {"strict_phase_order": true}; what each '
+    "planner reads is its own. Rejected with manual rounds."
+)
+_BATCH_DESCRIPTION = (
+    "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call "
+    "must run batched (a task with batch execution and no input overrides). false: each "
+    "target runs in a hardware call of its own, while targets on independent hardware still "
+    "run in parallel. true is rejected with sequential and with manual rounds; false with "
+    "parallel_batch and simultaneous_spectroscopy, which batch by definition."
+)
+_STEP_MAX_PARALLEL_OPS_DESCRIPTION = (
+    "The most of the step's targets that run at once under Workflow Core V2. Omitted: as "
+    "many as the hardware allows. Rejected with manual rounds and with max_parallel_workers."
+)
+_TARGETS_FROM_DESCRIPTION = (
+    "step_id of an earlier TwoQubit step whose planned couplings this step runs again, less "
+    "those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, "
+    "scheduler_options and manual rounds."
+)
+
+
+def _rounds_mean_manual(data: Any) -> Any:
+    """Rounds listed with the mode left out or ``auto`` ask for the rounds as written. A
+    ``null`` mode is no mode at all and is refused, as the SDKs refuse it."""
+    if isinstance(data, dict) and data.get("rounds") is not None:
+        mode = data.get("execution_mode")
+        if "execution_mode" in data and not isinstance(mode, str):
+            return data
+        resolved = mode_for_rounds(
+            mode if isinstance(mode, str) else "",
+            data["rounds"],
+            mode_given="execution_mode" in data,
+        )
+        if resolved != mode:
+            return {**data, "execution_mode": resolved}
+    return data
+
+
+def _check_scheduling(step: Any) -> Any:
+    """Refuse the combinations of the V2 scheduling fields that contradict each other."""
+    from qdash.datamodel.calibration_spec.catalog import step_name
+
+    label, mode = step_name(step), step.execution_mode
+    manual = mode == "manual"
+    problems: list[str] = []
+    if step.batch is True and mode == "sequential":
+        problems.append("batch=true runs targets together, execution_mode 'sequential' one by one")
+    if step.batch is True and manual:
+        problems.append("batch=true would regroup the rounds, which run as written")
+    if step.batch is False and mode in HARDWARE_BATCH_MODES:
+        problems.append(f"batch=false contradicts execution_mode {mode!r}, which batches")
+    if manual and (step.scheduler is not None or step.scheduler_options is not None):
+        problems.append("a scheduler plans the targets the rounds already fix")
+    cap = getattr(step, "max_parallel_ops", None)
+    if not isinstance(step, TwoQubitStep) and cap is not None:
+        if manual:
+            problems.append("max_parallel_ops would split the rounds, which run as written")
+        if step.max_parallel_workers is not None:
+            problems.append(
+                "max_parallel_workers caps the worker processes of parallel_batch and "
+                "max_parallel_ops the ops of a Workflow Core V2 step; set one of them"
+            )
+    if getattr(step, "targets_from", None) is not None:
+        if step.scheduler is not None or step.scheduler_options is not None:
+            problems.append("targets_from reuses an earlier plan; it takes no scheduler")
+        if manual:
+            problems.append("targets_from reuses an earlier plan; manual rounds fix their own")
+    if problems:
+        raise ValueError(f"{label}: " + "; ".join(problems))
     return step
 
 
@@ -149,7 +239,7 @@ class BringUpStep(_StepBase):
         default=None, description=_TASKS_DESCRIPTION + " Defaults to BRINGUP_TASKS."
     )
     # Omitted from dumps at its default so existing specs keep their plan digest.
-    execution_mode: OneQubitExecutionMode = Field(
+    execution_mode: BringUpExecutionMode = Field(
         default="parallel_by_mux",
         exclude_if=lambda value: value == "parallel_by_mux",
         description=(
@@ -159,7 +249,8 @@ class BringUpStep(_StepBase):
             "sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: "
             "experimental batch spectroscopy. parallel_batch: every call must be a task with batch "
             "execution; MUXes run in box-atomic chunks, one worker process per chunk, and each "
-            "call runs once over the chunk's MUXes. Bring-up has no manual rounds."
+            "call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the "
+            "targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds."
         ),
     )
     # Omitted from dumps when false so existing specs keep their plan digest.
@@ -178,7 +269,31 @@ class BringUpStep(_StepBase):
         ),
     )
 
+    # The V2 scheduling fields are omitted from dumps when unset so existing specs keep
+    # their plan digest.
+    scheduler: str | None = Field(
+        default=None,
+        pattern=_SCHEDULER_PATTERN,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULER_DESCRIPTION,
+    )
+    scheduler_options: dict[str, Any] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULER_OPTIONS_DESCRIPTION,
+    )
+    batch: StrictBool | None = Field(
+        default=None, exclude_if=lambda value: value is None, description=_BATCH_DESCRIPTION
+    )
+    max_parallel_ops: StrictInt | None = Field(
+        default=None,
+        ge=1,
+        exclude_if=lambda value: value is None,
+        description=_STEP_MAX_PARALLEL_OPS_DESCRIPTION,
+    )
+
     _normalize_tasks = field_validator("tasks", mode="before")(_calls_or_none)
+    _check_scheduling = model_validator(mode="after")(_check_scheduling)
 
     @model_validator(mode="after")
     def _check_max_parallel_workers(self) -> BringUpStep:
@@ -229,8 +344,34 @@ class OneQubitStep(_StepBase):
         ),
     )
 
+    # The V2 scheduling fields are omitted from dumps when unset so existing specs keep
+    # their plan digest.
+    scheduler: str | None = Field(
+        default=None,
+        pattern=_SCHEDULER_PATTERN,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULER_DESCRIPTION,
+    )
+    scheduler_options: dict[str, Any] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULER_OPTIONS_DESCRIPTION,
+    )
+    batch: StrictBool | None = Field(
+        default=None, exclude_if=lambda value: value is None, description=_BATCH_DESCRIPTION
+    )
+    max_parallel_ops: StrictInt | None = Field(
+        default=None,
+        ge=1,
+        exclude_if=lambda value: value is None,
+        description=_STEP_MAX_PARALLEL_OPS_DESCRIPTION,
+    )
+
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
+    _ordered_rounds = field_validator("rounds", mode="before")(partial(ordered_rounds, pairs=False))
+    _rounds_mean_manual = model_validator(mode="before")(_rounds_mean_manual)
     _check_rounds = model_validator(mode="after")(_check_qubit_rounds)
+    _check_scheduling = model_validator(mode="after")(_check_scheduling)
 
     @model_validator(mode="after")
     def _check_max_parallel_workers(self) -> OneQubitStep:
@@ -263,13 +404,20 @@ class _FilterReference(_StepBase):
 
 
 class FilterByStatusStep(_FilterReference):
-    """Keep only the qubits whose referenced step or call succeeded."""
+    """Keep only the qubits whose referenced step or call succeeded.
+
+    Each qubit is decided as soon as its own result is there; put a Barrier before or after
+    the filter to wait for every qubit.
+    """
 
     type: Literal["FilterByStatus"]
 
 
 class FilterByMetricStep(_FilterReference):
-    """Keep only the qubits whose metric from the referenced step or call meets the threshold."""
+    """Keep only the qubits whose metric from the referenced step or call meets the threshold.
+
+    Decided qubit by qubit, as FilterByStatus is, on what this run measured.
+    """
 
     type: Literal["FilterByMetric"]
     metric: str = Field(
@@ -281,6 +429,18 @@ class FilterByMetricStep(_FilterReference):
         ),
     )
     threshold: float = Field(description="Qubits with metric >= threshold are kept.")
+
+
+class BarrierStep(_StepBase):
+    """Wait until every earlier step finished on every target, however it ended, before any
+    later step starts. Without one, a target goes on as soon as its own inputs are ready."""
+
+    type: Literal["Barrier"]
+    step_id: str | None = Field(
+        default=None,
+        pattern=STEP_ID_PATTERN,
+        description="Optional name of this barrier in the plan, unique within the spec.",
+    )
 
 
 class GenerateCRScheduleStep(_StepBase):
@@ -322,9 +482,34 @@ class TwoQubitStep(_StepBase):
         default=None, ge=1, le=100, description=_MAX_PARALLEL_OPS_DESCRIPTION
     )
     continue_on_failure: bool = Field(default=False, description=_CONTINUE_DESCRIPTION)
+    # The V2 scheduling fields are omitted from dumps when unset so existing specs keep
+    # their plan digest.
+    scheduler: str | None = Field(
+        default=None,
+        pattern=_SCHEDULER_PATTERN,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULER_DESCRIPTION,
+    )
+    scheduler_options: dict[str, Any] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description=_SCHEDULER_OPTIONS_DESCRIPTION,
+    )
+    batch: StrictBool | None = Field(
+        default=None, exclude_if=lambda value: value is None, description=_BATCH_DESCRIPTION
+    )
+    targets_from: str | None = Field(
+        default=None,
+        pattern=STEP_ID_PATTERN,
+        exclude_if=lambda value: value is None,
+        description=_TARGETS_FROM_DESCRIPTION,
+    )
 
     _normalize_tasks = field_validator("tasks", mode="before")(_calls)
+    _ordered_rounds = field_validator("rounds", mode="before")(partial(ordered_rounds, pairs=True))
+    _rounds_mean_manual = model_validator(mode="before")(_rounds_mean_manual)
     _check_rounds = model_validator(mode="after")(_check_pair_rounds)
+    _check_scheduling = model_validator(mode="after")(_check_scheduling)
 
     @model_serializer(mode="wrap")
     def _dump_cap(self, handler: SerializerFunctionWrapHandler) -> Any:
@@ -344,6 +529,7 @@ CalibrationSpecStep = Annotated[
     | OneQubitStep
     | FilterByStatusStep
     | FilterByMetricStep
+    | BarrierStep
     | GenerateCRScheduleStep
     | TwoQubitStep,
     Field(discriminator="type"),

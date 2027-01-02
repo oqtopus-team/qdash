@@ -101,8 +101,13 @@ function runLine(run: CalibrationRunResponse): string[] {
   const steps = run.run_progress?.steps ?? [];
   if (steps.length) {
     for (const step of steps) {
+      const filtered = step.filter_result;
+      const decided = filtered
+        ? `; kept ${filtered.eligible_count} of ${filtered.input_count} qubits, excluded ${filtered.excluded_count}` +
+          (filtered.pending_count ? `, never decided on ${filtered.pending_count}` : "")
+        : "";
       lines.push(
-        `  ${step.index}. ${step.name} — ${step.status}${step.execution_id ? ` (execution ${step.execution_id})` : ""}`,
+        `  ${step.index}. ${step.name} — ${step.status}${decided}${step.execution_id ? ` (execution ${step.execution_id})` : ""}`,
       );
     }
   } else {

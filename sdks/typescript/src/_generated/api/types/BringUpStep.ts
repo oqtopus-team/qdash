@@ -10,10 +10,18 @@ export interface BringUpStep {
     step_id?: (string | null) | undefined;
     /** Task calls to run on every target, in order. A task may appear more than once when each occurrence has its own call_id. Defaults to BRINGUP_TASKS. */
     tasks?: (QDashApi.TaskCall[] | null) | undefined;
-    /** How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds. */
+    /** How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds. */
     execution_mode?: QDashApi.BringUpStepExecutionMode | undefined;
     /** Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call. */
     continue_on_failure?: boolean | undefined;
     /** parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value. */
     max_parallel_workers?: (number | null) | undefined;
+    /** Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds. */
+    scheduler?: (string | null) | undefined;
+    /** Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds. */
+    scheduler_options?: (Record<string, unknown> | null) | undefined;
+    /** Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition. */
+    batch?: (boolean | null) | undefined;
+    /** The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers. */
+    max_parallel_ops?: (number | null) | undefined;
 }

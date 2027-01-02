@@ -8,12 +8,13 @@ from typing import TYPE_CHECKING, Any, cast
 import pytest
 
 from qdash.datamodel.task_call import StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.execution import dask_runner, parallel_tasks
-from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry, is_run_ending
-from qdash.workflow.service._internal.execution.call_runner import run_target_calls
+from qdash.workflow.execution import dask_cluster as dask_runner
+from qdash.workflow.execution.barriers import parallel_tasks
+from qdash.workflow.execution.barriers.call_runner import run_target_calls
+from qdash.workflow.execution.task.errors import aborts_batch_retry, is_run_ending
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 class HardwareStateUnknown(RuntimeError):
@@ -208,7 +209,9 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
 ) -> None:
     sessions: list[list[str]] = []
 
-    def run_in_session(_worker: Any, qids: list[str], _body: Any) -> dict[str, Any]:
+    def run_in_session(
+        _worker: Any, qids: list[str], _body: Any, _open_session: Any
+    ) -> dict[str, Any]:
         sessions.append(qids)
         return {}
 
@@ -219,11 +222,11 @@ def test_a_replayed_hardware_task_fails_before_touching_the_hardware(
     )
     fence = str(tmp_path / "task-0")
 
-    task(**args, plan=_plan("a"), worker=None, fence_path=fence)
+    task(**args, plan=_plan("a"), worker=None, open_session=None, fence_path=fence)
     with pytest.raises(parallel_tasks.HardwareTaskReplayError):
-        task(**args, plan=_plan("a"), worker=None, fence_path=fence)
+        task(**args, plan=_plan("a"), worker=None, open_session=None, fence_path=fence)
     # Without a fence, direct callers keep running as before.
-    task(**args, plan=_plan("a"), worker=None)
+    task(**args, plan=_plan("a"), worker=None, open_session=None)
 
     assert sessions == [["0", "1"], ["0", "1"]]
 
@@ -261,7 +264,7 @@ def test_a_dask_worker_that_dies_mid_task_is_not_replayed(
         return object()
 
     monkeypatch.setattr(dask_runner, "_DASK_AVAILABLE", True)
-    monkeypatch.setattr(dask_runner, "DaskTaskRunner", capture, raising=False)
+    monkeypatch.setattr(dask_runner, "_isolated_runner_class", lambda: capture)
     dask_runner.get_dask_task_runner(1)
     attempts = tmp_path / "attempts"
 
@@ -280,7 +283,7 @@ def test_a_dask_worker_that_dies_mid_task_is_not_replayed(
 def test_a_batch_whose_results_cannot_be_saved_is_never_measured_again() -> None:
     from types import SimpleNamespace
 
-    from qdash.workflow.engine import prefect_tasks
+    from qdash.workflow.execution import prefect_tasks
 
     measured: list[list[str]] = []
 
@@ -322,8 +325,8 @@ def _history_failing_task_runner(saved: list[str], fail_on: str) -> Any:
 
     from pymongo.errors import AutoReconnect
 
-    from qdash.workflow.engine.task.outcomes import TaskOutcomeRecorder
-    from qdash.workflow.engine.task.runner import TaskRunner
+    from qdash.workflow.execution.task.outcomes import TaskOutcomeRecorder
+    from qdash.workflow.execution.task.runner import TaskRunner
 
     def save(task: Any, _model: Any) -> None:
         saved.append(task.qid)
@@ -361,7 +364,7 @@ def test_a_terminal_history_failure_after_the_batch_measured_is_not_retried() ->
     from typing_extensions import override
 
     from qdash.plugin_sdk import BatchRunner, RunResult
-    from qdash.workflow.engine.task.types import TaskPersistenceError
+    from qdash.workflow.execution.task.types import TaskPersistenceError
 
     measured: list[list[str]] = []
     saved: list[str] = []

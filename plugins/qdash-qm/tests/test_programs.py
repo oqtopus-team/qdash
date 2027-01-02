@@ -170,18 +170,21 @@ def qua16(monkeypatch: pytest.MonkeyPatch) -> Recorder:
 
 
 def qubit(
-    recorder: Recorder, operations: dict[str, float | None] | None = None, **resonator: Any
+    recorder: Recorder,
+    operations: dict[str, float | None] | None = None,
+    qubit_name: str = "q0",
+    **resonator: Any,
 ) -> types.SimpleNamespace:
     pulses = {"x180": 0.2, "x90": 0.1, "saturation": 0.5} if operations is None else operations
     return types.SimpleNamespace(
         xy=FakeChannel(
-            "q0.xy",
+            f"{qubit_name}.xy",
             recorder,
             intermediate_frequency=-100_000_000.0,
             RF_frequency=5.0e9,
             operations={name: FakePulse(amplitude) for name, amplitude in pulses.items()},
         ),
-        resonator=FakeChannel("q0.resonator", recorder, **resonator),
+        resonator=FakeChannel(f"{qubit_name}.resonator", recorder, **resonator),
     )
 
 
@@ -211,6 +214,64 @@ def test_the_t1_builder_plays_pi_wait_readout_per_delay(qua: Recorder):
     assert ("buffer", 3) in qua.calls
     assert qua.saved == ["I", "Q"]
     assert_settles_after_each_readout(qua, 500_000 // 4)
+
+
+BOTH = ("q0.xy", "q0.resonator", "q1.xy", "q1.resonator")
+
+
+def test_a_t1_batch_drives_every_qubit_then_reads_them_out_together(qua: Recorder):
+    task = CheckT1({"run": {"delay_range": {"value": [16, 400, 4_000], "value_type": "list"}}})
+    task.input_parameters["readout_frequency"].value = 7.1012
+    first = task.build_request("q0")
+    task.input_parameters["readout_frequency"].value = None
+    second = task.build_request("q1")
+
+    built = task.batch_program([first, second])([qubit(qua), qubit(qua, qubit_name="q1")])
+
+    # Each qubit keeps its own readout frequency; only q0's moves.
+    assert [c for c in qua.calls if c[1:2] == ("update_frequency",)] == [
+        ("q0.resonator", "update_frequency", 51_200_000)
+    ]
+    assert built.metadata == {
+        "q0": {
+            "resonator_rf_frequency_hz": pytest.approx(7.1012e9),
+            "resonator_intermediate_frequency_hz": 51_200_000,
+        },
+        "q1": {},
+    }
+    align = qua.index(("align", *BOTH))
+    for name in ("q0", "q1"):
+        assert qua.index((f"{name}.xy", "play", "x180")) < align
+        assert qua.index((f"{name}.resonator", "measure", "readout")) > align
+    assert ("wait", 500_000 // 4, *BOTH) in qua.calls
+    assert ("block", [4, 100, 1_000]) in qua.calls
+    assert qua.saved == ["I_0", "Q_0", "I_1", "Q_1"]
+
+
+def test_a_rabi_batch_checks_each_qubit_s_pulse(qua: Recorder):
+    task = CheckRabi()
+    requests = [task.build_request("q0"), task.build_request("q1")]
+    build = task.batch_program(requests)
+
+    built = build([qubit(qua), qubit(qua, {"x180": 0.25}, qubit_name="q1")])
+
+    assert built.metadata["q0"]["pulse_amplitude"] == 0.2
+    assert built.metadata["q1"]["pulse_amplitude"] == 0.25
+    assert [c for c in qua.calls if c[1:2] == ("play",)][:2] == [
+        ("q0.xy", "play", "x180", "scaled"),
+        ("q1.xy", "play", "x180", "scaled"),
+    ]
+    with pytest.raises(ValueError, match="would clip"):
+        build([qubit(qua), qubit(qua, {"x180": 0.9}, qubit_name="q1")])
+
+
+def test_a_batch_shares_its_repetitions(qua: Recorder):
+    task = CheckT2Echo()
+    first = task.build_request("q0")
+    task.run_parameters["n_avg"].value = 7
+
+    with pytest.raises(ValueError, match="needs one n_avg for every qubit"):
+        task.batch_program([first, task.build_request("q1")])
 
 
 def test_the_t1_builder_reads_out_at_the_stored_readout_frequency(qua: Recorder):

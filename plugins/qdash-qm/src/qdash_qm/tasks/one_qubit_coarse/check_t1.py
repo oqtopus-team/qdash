@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, Final
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import numpy as np
 from typing_extensions import override
@@ -30,9 +31,15 @@ from qdash_qm.tasks.base import (
     check_delay_sweep,
     check_wait_ns,
     fit_quality,
-    retuned_intermediate_frequency,
+    retune,
 )
-from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
+from qdash_qm.tasks.batch import QMBatchRunner
+from qdash_qm.tasks.sweep import QubitSweep, batch_sweep, sweep_program
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from qdash_qm.backend import BatchProgramBuilder
 
 PROGRAM_NAME: Final = "qm.qua.t1"
 _NS_PER_US: Final = 1_000.0
@@ -55,53 +62,49 @@ def t1_program(
     streams. With ``readout_frequency_hz`` it first moves the resonator's intermediate
     frequency so the readout plays at that RF frequency; the local oscillator stays put.
     """
-    delays_cycles = [d // CLOCK_CYCLE_NS for d in delays_ns]
-    points = len(delays_ns)
 
     def build(qubit: Any) -> BuiltProgram:
-        xy, resonator = qubit.xy, qubit.resonator
-        metadata: dict[str, Any] = {}
-        readout_if: int | None = None
-        if readout_frequency_hz is not None:
-            readout_if = retuned_intermediate_frequency(resonator, readout_frequency_hz)
-            metadata = {
-                "resonator_rf_frequency_hz": readout_frequency_hz,
-                "resonator_intermediate_frequency_hz": readout_if,
-            }
-        from qm.qua import (
-            align,
-            declare,
-            fixed,
-            for_,
-            for_each_,
-            program,
-            save,
-            stream_processing,
+        sweep = _t1_sweep(qubit, readout_frequency_hz, pi_operation)
+        program = sweep_program(
+            [sweep],
+            variable="int",
+            values=[d // CLOCK_CYCLE_NS for d in delays_ns],
+            n_avg=n_avg,
+            relaxation_ns=relaxation_ns,
+            readout_operation=readout_operation,
+            stream_names=[("I", "Q")],
         )
-
-        with program() as prog:
-            n = declare(int)
-            delay = declare(int)
-            i = declare(fixed)
-            q = declare(fixed)
-            i_stream = declare_output_stream()
-            q_stream = declare_output_stream()
-            if readout_if is not None:
-                resonator.update_frequency(readout_if)
-            with for_(n, 0, n < n_avg, n + 1), for_each_(delay, delays_cycles):
-                xy.play(pi_operation)
-                xy.wait(delay)
-                align(xy.name, resonator.name)
-                resonator.measure(readout_operation, qua_vars=(i, q))
-                save(i, i_stream)
-                save(q, q_stream)
-                settle_after_readout(xy, resonator, relaxation_ns)
-            with stream_processing():
-                i_stream.buffer(points).average().save("I")
-                q_stream.buffer(points).average().save("Q")
-        return BuiltProgram(program=prog, metadata=metadata)
+        return BuiltProgram(program=program, metadata=dict(sweep.metadata))
 
     return build
+
+
+def _t1_sweep(qubit: Any, readout_frequency_hz: float | None, pi_operation: str) -> QubitSweep:
+    def drive(qubit: Any, delay: Any) -> None:
+        qubit.xy.play(pi_operation)
+        qubit.xy.wait(delay)
+
+    retuning = retune(qubit, readout_frequency_hz=readout_frequency_hz)
+    return QubitSweep(qubit, drive, retuning, retuning.metadata)
+
+
+def t1_batch_program(requests: Sequence[QuaProgramRequest]) -> BatchProgramBuilder:
+    """Return the builder of one T1 program on the qubits of ``requests`` at once.
+
+    Every qubit plays its pi pulse at the same time and is read out after the same delay;
+    each keeps its own stored readout frequency.
+
+    Raises:
+        ValueError: If the requests differ in repetitions or relaxation.
+
+    """
+    delays_ns = requests[0].axes["delay_ns"]
+    return batch_sweep(
+        requests,
+        lambda qubit, request: _t1_sweep(qubit, request.parameters["readout_frequency_hz"], "x180"),
+        variable="int",
+        values=[int(d) // CLOCK_CYCLE_NS for d in delays_ns],
+    )
 
 
 class CheckT1(QMTask):
@@ -183,6 +186,16 @@ class CheckT1(QMTask):
                 "readout_frequency_hz": readout_hz,
             },
         )
+
+    @override
+    def batch_program(self, requests: Sequence[QuaProgramRequest]) -> BatchProgramBuilder:
+        return t1_batch_program(requests)
+
+    @cached_property
+    @override
+    def batch_runner(self) -> QMBatchRunner:
+        """Measures a batch's qubits simultaneously, in one T1 program per run setting."""
+        return QMBatchRunner(self)
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:

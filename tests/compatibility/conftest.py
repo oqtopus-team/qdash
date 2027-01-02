@@ -28,7 +28,7 @@ from qdash.datamodel.task_knowledge import clear_task_knowledge_cache
 from qdash.plugin_sdk.testing import isolated_task_registry
 from qdash.workflow.backends import registry as backend_registry
 from qdash.workflow.calibtasks import extensions, loader
-from qdash.workflow.engine.scheduler import registry as scheduler_registry
+from qdash.workflow.planning import registry as planner_registry
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -121,7 +121,7 @@ def frozen_env(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Iterator[Froz
         monkeypatch.delenv(name, raising=False)
     monkeypatch.setattr(ConfigLoader, "_CONFIG_DIR", config_dir)
     monkeypatch.setattr(backend_registry, "_registered", {})
-    monkeypatch.setattr(scheduler_registry, "_registered", {})
+    monkeypatch.setattr(planner_registry, "_registered_planners", {})
     monkeypatch.setattr(loader, "_published", {})
     monkeypatch.setattr(loader, "_definitions", {})
     monkeypatch.setattr(extensions, "_failed_modules", set())

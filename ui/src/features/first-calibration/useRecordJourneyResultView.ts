@@ -52,7 +52,7 @@ export function useRecordJourneyResultView(result: ViewedResult | undefined | nu
     resultExecutionId === executionId &&
     status === "completed";
 
-  const { data: executionResponse } = useGetExecution(executionId ?? "", {
+  const { data: executionResponse } = useGetExecution(executionId ?? "", undefined, {
     query: {
       queryKey: journeyQueryKeys.execution(scope, executionId ?? ""),
       enabled: candidate && scope !== null,

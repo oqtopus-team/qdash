@@ -1,8 +1,9 @@
-"""Call identity reaches every scheduling path, and each path keeps its own barriers.
+"""Call identity reaches every step-runtime path, and each path keeps its own barriers.
 
-The parallel runners normally fan out to Dask processes. Here they run the same
-worker functions (``calibrate_mux_qubits``, ``calibrate_single_qubit``,
-``execute_coupling_pair``) in-process, with
+The step runtime runs the barrier steps: a ``BringUp`` with a MUX-level task (in any of its
+modes) and the hardware modes of ``OneQubit``. The parallel runners normally fan out to
+Dask processes. Here they run the same
+worker functions (``calibrate_mux_qubits``, ``calibrate_single_qubit``) in-process, with
 the isolated session replaced by a recording fake, so the test sees exactly
 which call each target executed, in which order, and with which identity.
 """
@@ -18,25 +19,22 @@ import pytest
 
 import qdash_qubex.tasks  # noqa: F401 - registers the qubex tasks
 from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
+from qdash.datamodel.calibration_spec import CalibrationSpecTargets
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.engine.runner import DistributedRun
-from qdash.workflow.service._internal.execution import parallel_tasks
-from qdash.workflow.service.results import OneQubitResult, QubitCalibData, TwoQubitResult
-from qdash.workflow.service.steps import (
+from qdash.workflow.execution.barriers import parallel_tasks
+from qdash.workflow.execution.runner import DistributedRun
+from qdash.workflow.service.barriers import (
     BringUp,
-    FilterByStatus,
     OneQubit,
     StepContext,
-    TwoQubit,
 )
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
-from tests.qdash.workflow.calibration_session_fake import install_fake_session
+from qdash.workflow.service.results import OneQubitResult, QubitCalibData, TwoQubitResult
 
 if TYPE_CHECKING:
     from collections.abc import Generator
 
     from qdash.datamodel.one_qubit_execution_mode import OneQubitExecutionMode
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 def _one_qubit(ctx: StepContext, step_id: str) -> OneQubitResult:
@@ -123,16 +121,9 @@ class RecordingSession:
             representative_qid="0", task_id=f"dist-{qid}", failed=True, error="no_response"
         )
 
-    def finish_calibration(self, **_: Any) -> None:
-        pass
-
 
 def _worker_spec() -> Any:
-    from qdash.workflow.service._internal.settings import (
-        RuntimeSettings,
-        WorkerLease,
-        WorkerSpec,
-    )
+    from qdash.workflow.execution.settings import RuntimeSettings, WorkerLease, WorkerSpec
 
     return WorkerSpec(
         settings=RuntimeSettings(
@@ -143,8 +134,11 @@ def _worker_spec() -> Any:
     )
 
 
-def _session(parent: RecordingSession | None = None) -> CalibrationRuntime:
-    """The step's session; with ``parent``, its in-session task calls go to ``parent``."""
+def _session(parent: RecordingSession | None = None, *, opener: Any = None) -> CalibrationRuntime:
+    """The step's session; with ``parent``, its in-session task calls go to ``parent``.
+
+    ``opener`` is how its worker tasks borrow their session (``recorder.opener``).
+    """
     session = SimpleNamespace(
         username="alice",
         chip_id="64Q",
@@ -155,6 +149,7 @@ def _session(parent: RecordingSession | None = None) -> CalibrationRuntime:
         plan_digest="digest-1",
         mux_mapping=MuxMapping.legacy(),
         worker_spec=_worker_spec,
+        worker_session_opener=opener,
         record_stage_result=lambda *args: None,
     )
     if parent is not None:
@@ -167,7 +162,7 @@ def _session(parent: RecordingSession | None = None) -> CalibrationRuntime:
 @pytest.fixture
 def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
     """Run the Dask fan-out in-process with recording isolated sessions."""
-    from qdash.workflow.service._internal.execution import one_qubit_strategy
+    from qdash.workflow.execution.barriers import one_qubit_strategy
 
     log: list[tuple[str, str, str, str]] = []
     fail: set[tuple[str, str]] = set()
@@ -185,31 +180,26 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         sessions.append(session)
         yield session
 
-    monkeypatch.setattr(parallel_tasks, "borrowed_session", borrowed)
-
-    def mux_parallel(*, mux_groups: list[list[str]], plan: Any, worker: Any) -> Any:
+    def mux_parallel(
+        *, mux_groups: list[list[str]], plan: Any, worker: Any, open_session: Any
+    ) -> Any:
         groups.extend(mux_groups)
         results: dict[str, Any] = {}
         for group in mux_groups:
-            results.update(parallel_tasks.calibrate_mux_qubits(group, plan, worker))
+            results.update(parallel_tasks.calibrate_mux_qubits(group, plan, worker, open_session))
         return results
 
-    def qubit_parallel(*, qids: list[str], plan: Any, worker: Any) -> Any:
+    def qubit_parallel(*, qids: list[str], plan: Any, worker: Any, open_session: Any) -> Any:
         groups.append(list(qids))
-        return dict(parallel_tasks.calibrate_single_qubit(qid, plan, worker) for qid in qids)
-
-    def coupling_parallel(*, coupling_qids: list[str], plan: Any, worker: Any) -> Any:
-        groups.append(list(coupling_qids))
         return dict(
-            parallel_tasks.execute_coupling_pair(cqid, plan, worker) for cqid in coupling_qids
+            parallel_tasks.calibrate_single_qubit(qid, plan, worker, open_session) for qid in qids
         )
 
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.one_qubit_stage_runner.run_mux_calibrations_parallel",
+        "qdash.workflow.execution.barriers.one_qubit_strategy.run_mux_calibrations_parallel",
         mux_parallel,
     )
     monkeypatch.setattr(one_qubit_strategy, "run_qubit_calibrations_parallel", qubit_parallel)
-    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", coupling_parallel)
     return SimpleNamespace(
         log=log,
         fail=fail,
@@ -218,11 +208,12 @@ def recorder(monkeypatch: pytest.MonkeyPatch) -> SimpleNamespace:
         sessions=sessions,
         groups=groups,
         specs=specs,
+        opener=borrowed,
     )
 
 
 def _schedule(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal.execution import one_qubit_strategy
+    from qdash.workflow.execution.barriers import one_qubit_strategy
 
     schedule = SimpleNamespace(
         # MUX groups (parallel_by_mux), rounds (parallel_by_round) and batch steps
@@ -257,9 +248,11 @@ def test_parallel_modes_run_every_call_per_target_in_order(
 ) -> None:
     _schedule(monkeypatch)
     recorder.fail.add(("ramsey_coarse", "4"))
-    step = OneQubit(step_id="ramsey", execution_mode=mode, tasks=list(REPEATED))
+    step = BringUp(step_id="ramsey", execution_mode=mode, tasks=list(REPEATED))
 
-    ctx = step.execute(_session(), QubitTargets(["0", "1", "4", "5"]), StepContext())
+    ctx = step.execute(
+        _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+    )
 
     result = _one_qubit(ctx, "ramsey")
     for qid in ("0", "1", "5"):
@@ -299,15 +292,12 @@ def test_serial_mode_runs_calls_in_the_parent_session(
 ) -> None:
     _schedule(monkeypatch)
     parent = RecordingSession(recorder.log, recorder.fail)
-    step = OneQubit(step_id="ramsey", execution_mode="sequential", tasks=list(REPEATED))
-    ctx = step.execute(_session(parent), QubitTargets(["0", "1"]), StepContext())
+    step = BringUp(step_id="ramsey", execution_mode="sequential", tasks=list(REPEATED))
+    ctx = step.execute(_session(parent), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext())
 
     assert recorder.sessions == []
     assert [(call_id, qid) for _, call_id, _, qid in recorder.log] == [
-        ("ramsey_coarse", "0"),
-        ("ramsey_fine", "0"),
-        ("ramsey_coarse", "1"),
-        ("ramsey_fine", "1"),
+        (call.resolved_call_id, qid) for qid in ("0", "1", "4", "5") for call in REPEATED
     ]
     fine = _qubit(_one_qubit(ctx, "ramsey"), "1").call("ramsey_fine")
     assert fine is not None
@@ -326,7 +316,9 @@ def test_mux_tasks_run_on_representatives_and_are_skipped_on_the_others(
         ],
     )
 
-    ctx = step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(
+        _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+    )
 
     result = _one_qubit(ctx, "bringup")
     assert _per_target(recorder.log, "0") == ["CheckResonatorSpectroscopy", "CheckT1"]
@@ -353,7 +345,9 @@ def test_failed_mux_distribution_stops_the_members_later_calls(
         tasks=[TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckT1")],
     )
 
-    ctx = step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext())
+    ctx = step.execute(
+        _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+    )
     result = _one_qubit(ctx, "bringup")
 
     assert _per_target(recorder.log, "0") == ["CheckResonatorSpectroscopy", "CheckT1"]
@@ -375,14 +369,19 @@ def test_failed_mux_distribution_continues_when_the_step_continues_on_failure(
 ) -> None:
     _schedule(monkeypatch)
     recorder.distributed_failures.add(("CheckResonatorSpectroscopy", "1"))
-    step = OneQubit(
+    step = BringUp(
         step_id="custom",
         execution_mode="parallel_by_mux",
         tasks=[TaskCall(name="CheckResonatorSpectroscopy"), TaskCall(name="CheckT1")],
         continue_on_failure=True,
     )
 
-    result = _one_qubit(step.execute(_session(), MuxTargets(mux_ids=[0]), StepContext()), "custom")
+    result = _one_qubit(
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0]), StepContext()
+        ),
+        "custom",
+    )
 
     assert _per_target(recorder.log, "1") == ["CheckT1"]
     skipped = _qubit(result, "1").call("CheckResonatorSpectroscopy")
@@ -406,7 +405,10 @@ def test_representative_failure_before_distribution_stops_its_members(
     )
 
     result = _one_qubit(
-        step.execute(_session(), MuxTargets(mux_ids=[0, 1]), StepContext()), "bringup"
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+        ),
+        "bringup",
     )
 
     assert _per_target(recorder.log, "1") == []
@@ -440,7 +442,12 @@ def test_member_with_a_completed_distribution_goes_on_when_the_representative_fa
         ],
     )
 
-    result = _one_qubit(step.execute(_session(), MuxTargets(mux_ids=[0]), StepContext()), "bringup")
+    result = _one_qubit(
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0]), StepContext()
+        ),
+        "bringup",
+    )
 
     assert _per_target(recorder.log, "0") == ["CheckResonatorQubitMapping"]
     assert _per_target(recorder.log, "1") == ["CheckQubitSpectroscopy"]
@@ -455,7 +462,7 @@ def test_member_stops_at_a_mux_call_its_representative_skipped_after_failure(
 ) -> None:
     _schedule(monkeypatch)
     recorder.fail.add(("CheckT1", "0"))
-    step = OneQubit(
+    step = BringUp(
         step_id="custom",
         execution_mode="parallel_by_mux",
         tasks=[
@@ -465,7 +472,12 @@ def test_member_stops_at_a_mux_call_its_representative_skipped_after_failure(
         ],
     )
 
-    result = _one_qubit(step.execute(_session(), MuxTargets(mux_ids=[0]), StepContext()), "custom")
+    result = _one_qubit(
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0]), StepContext()
+        ),
+        "custom",
+    )
 
     assert _per_target(recorder.log, "1") == ["CheckT1"]
     failed = _qubit(result, "1").call("CheckResonatorSpectroscopy")
@@ -491,7 +503,9 @@ def test_batch_mode_runs_each_call_once_per_batch(
             TaskCall(name="CheckQubitSpectroscopy", call_id="spec_fine", run={"shots": 2048}),
         ],
     )
-    ctx = step.execute(_session(parent), QubitTargets(["0", "1", "4", "5"]), StepContext())
+    ctx = step.execute(
+        _session(parent), CalibrationSpecTargets(qids=["0", "1", "4", "5"]), StepContext()
+    )
 
     # One batch per schedule round and call; qubit 4 leaves after its failed coarse call.
     assert [(call_id, qid) for _, call_id, _, qid in recorder.log] == [
@@ -537,7 +551,7 @@ def test_batch_missing_target_is_failed_and_obeys_call_policy(
             TaskCall(name="CheckQubitSpectroscopy", call_id="spec_fine"),
         ],
     )
-    ctx = step.execute(_session(parent), QubitTargets(["0", "4"]), StepContext())
+    ctx = step.execute(_session(parent), CalibrationSpecTargets(qids=["0", "4"]), StepContext())
     result = ctx.get_step_result("spectroscopy")
     assert isinstance(result, OneQubitResult)
     missing = result.get_qubit("4")
@@ -566,7 +580,9 @@ def test_batch_mode_rejects_input_overrides_before_any_batch(
     )
 
     with pytest.raises(ValueError, match="calibration input overrides"):
-        step.execute(_session(), QubitTargets(["0", "1"]), StepContext())
+        step.execute(
+            _session(opener=recorder.opener), CalibrationSpecTargets(qids=["0", "1"]), StepContext()
+        )
     assert recorder.log == []
 
 
@@ -583,9 +599,11 @@ def test_isolated_workers_receive_each_calls_input_and_writeback(
         update_calibration_parameters=False,
     )
     calibrate = TaskCall(name="CheckRabi", call_id="rabi_calibrate")
-    step = OneQubit(step_id="rabi", execution_mode=mode, tasks=[measure, calibrate])
+    step = BringUp(step_id="rabi", execution_mode=mode, tasks=[measure, calibrate])
 
-    step.execute(_session(), QubitTargets(["0", "1", "4", "5"]), StepContext())
+    step.execute(
+        _session(opener=recorder.opener), CalibrationSpecTargets(mux_ids=[0, 1]), StepContext()
+    )
 
     assert recorder.sessions
     for session in recorder.sessions:
@@ -617,146 +635,26 @@ def test_stage_runner_batch_carries_measurement_only_calls(
         ],
     )
 
-    step.execute(_session(parent), QubitTargets(["0", "1"]), StepContext())
+    step.execute(_session(parent), CalibrationSpecTargets(qids=["0", "1"]), StepContext())
 
     assert parent.parameters["spec_measure"]["update_calibration_parameters"] is False
 
 
-def test_two_qubit_calls_carry_identity_per_coupling(recorder: SimpleNamespace) -> None:
-    recorder.fail.add(("zx90_check_coarse", "0-1"))
-    calls = [
-        TaskCall(name="CheckZX90", call_id="zx90_check_coarse"),
-        TaskCall(name="CheckZX90", call_id="zx90_check_fine", on_failure="continue"),
-    ]
-    step = TwoQubit(step_id="zx90", tasks=calls)
-    ctx = StepContext(candidate_qids=["0", "1", "4", "5"])
-    ctx.metadata["cr_schedule"] = [[("0", "1"), ("4", "5")]]
-
-    ctx = step.execute(_session(), QubitTargets([]), ctx)
-
-    result = _two_qubit(ctx, "zx90")
-    # on_failure="continue" on the fine call does not rescue the coarse failure's
-    # stop: the coarse call inherits the step's fail-fast policy.
-    assert _per_target(recorder.log, "0-1") == ["zx90_check_coarse"]
-    assert _per_target(recorder.log, "4-5") == ["zx90_check_coarse", "zx90_check_fine"]
-    coupling = result.get_coupling("0-1")
-    assert coupling is not None
-    assert [c.status for c in coupling.calls] == ["failed", "skipped"]
-    assert result.successful_couplings() == ["4-5"]
-
-
-def test_pipeline_filter_reads_the_custom_step_call(
+def test_each_call_of_a_hardware_step_keeps_its_own_successes(
     recorder: SimpleNamespace, monkeypatch: Any
 ) -> None:
     _schedule(monkeypatch)
     recorder.fail.add(("ramsey_fine", "1"))
-    session = _session()
+    session = _session(opener=recorder.opener)
     ctx = StepContext(candidate_qids=["0", "1"])
-    step = OneQubit(
+    step = BringUp(
         step_id="ramsey",
         execution_mode="parallel_by_mux",
         tasks=list(REPEATED),
         continue_on_failure=True,
     )
-    ctx = step.execute(session, QubitTargets(["0", "1"]), ctx)
-    ctx = FilterByStatus(step="ramsey", call_id="ramsey_fine").execute(
-        session, QubitTargets(["0", "1"]), ctx
-    )
-    assert ctx.candidate_qids == ["0"]
-    ctx.candidate_qids = ["0", "1"]
-    ctx = FilterByStatus(step="ramsey", call_id="ramsey_coarse").execute(
-        session, QubitTargets(["0", "1"]), ctx
-    )
-    assert ctx.candidate_qids == ["0", "1"]
-
-
-@pytest.mark.parametrize(
-    ("template_name", "failed_call"),
-    [
-        ("coherence_check", "rabi_initial"),
-        ("qubit_health_check", "rabi_initial"),
-        ("qubit_health_check", "ConfigureEF"),
-    ],
-)
-def test_check_templates_run_one_step_with_per_target_fail_fast(
-    recorder: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, template_name: str, failed_call: str
-) -> None:
-    """Each check finishes a round before starting the next round."""
-    import importlib
-
-    template = importlib.import_module(f"qdash_qubex.templates.{template_name}")
-    captured: dict[str, Any] = {}
-
-    fake = install_fake_session(monkeypatch, template)
-    original_run = fake.run
-
-    def capture(self: Any, *args: Any, **kwargs: Any) -> None:
-        recorded = original_run(self, *args, **kwargs)
-        captured["kwargs"] = recorded["kwargs"]
-        captured["targets"] = recorded["targets"]
-        captured["steps"] = recorded["steps"]
-
-    monkeypatch.setattr(fake, "run", capture)
-    getattr(template, template_name)(username="alice", chip_id="64Q", qids=["0", "1", "4", "5"])
-    _schedule(monkeypatch)
-    recorder.fail.add((failed_call, "4"))
-
-    (step,) = captured["steps"]
-    ctx = step.execute(_session(), captured["targets"], StepContext())
-
-    full_sequence = [
-        "configure_initial",
-        "CheckChevron",
-        "rabi_initial",
-        "CheckT1",
-        "CheckT2Echo",
-        "CheckAdaptiveRamsey",
-    ]
-    if template_name == "qubit_health_check":
-        full_sequence.extend(("ConfigureEF", "CheckEFChevron"))
-    assert {step_id for step_id, *_ in recorder.log} == {template_name}
-    for qid in ("0", "1", "5"):
-        assert _per_target(recorder.log, qid) == full_sequence
-    failure_index = full_sequence.index(failed_call)
-    assert _per_target(recorder.log, "4") == full_sequence[: failure_index + 1]
-
-    result = ctx.get_step_result(template_name)
+    ctx = step.execute(session, CalibrationSpecTargets(mux_ids=[0]), ctx)
+    result = ctx.get_step_result("ramsey")
     assert isinstance(result, OneQubitResult)
-    for qid in ("0", "1", "5"):
-        data = result.get_qubit(qid)
-        assert data is not None
-        assert data.status == "success"
-        assert [call.status for call in data.calls] == ["success"] * len(full_sequence)
-    failed = result.get_qubit("4")
-    assert failed is not None
-    assert failed.status == "failed"
-    assert [call.status for call in failed.calls] == (
-        ["success"] * failure_index
-        + ["failed"]
-        + ["skipped"] * (len(full_sequence) - failure_index - 1)
-    )
-
-    # The first round (qubits 0 and 4) finishes its checks before the second round starts.
-    order = [(call_id, qid) for _, call_id, _, qid in recorder.log]
-    assert order.index((full_sequence[-1], "0")) < order.index(("configure_initial", "1"))
-
-    # Workers receive call-level settings only, keyed by each call's own id.
-    tasks = {call.resolved_call_id: call for call in step.tasks}
-    assert "task_parameters" not in captured["kwargs"]
-    for session in recorder.sessions:
-        for call_id in (
-            "CheckAdaptiveRamsey",
-            "CheckChevron",
-            "ConfigureEF",
-            "CheckEFChevron",
-        ):
-            if call_id in session.parameters:
-                assert session.parameters[call_id] == tasks[call_id].settings()
-        if "CheckAdaptiveRamsey" in session.parameters:
-            assert session.parameters["CheckAdaptiveRamsey"]["run"] == {
-                "coarse_time_range": {"value": (0, 10_001, 100), "value_type": "np.arange"},
-                "coarse_detuning": {"value": 0.001},
-                "fine_time_range": {"value": (0, 50_001, 500), "value_type": "np.arange"},
-                "fine_detuning": {"value": 0.0002},
-                "interval": {"value": 384 * 1024},
-            }
+    assert result.call_succeeded_qids("ramsey_fine") == ["0", "4", "5"]
+    assert result.call_succeeded_qids("ramsey_coarse") == ["0", "1", "4", "5"]

@@ -28,7 +28,7 @@ from qdash.plugin_sdk.progress import ProgressPlan, ProgressReporter
 from qdash.plugin_sdk.protocols import ExecutionConfigProtocol, TaskDescriptorProtocol
 
 if TYPE_CHECKING:
-    from qdash.plugin_sdk.scheduler import OneQubitSchedulerPlugin, TwoQubitSchedulerPlugin
+    from qdash.plugin_sdk.target_planner import TargetPlanKind, TargetPlanner
     from qdash.plugin_sdk.wiring import WiringIR
 
 __all__ = [
@@ -113,13 +113,24 @@ class TaskResultProvider(Protocol):
 class BaseBackend(ABC):
     """The hardware-neutral contract QDash runs calibration tasks through.
 
-    A minimal backend sets ``name`` and implements ``connect()``; every other method has a
-    default for a backend without a connection to release, stored calibration, or custom
-    scheduling. How a backend's tasks reach its session, and any connection state it reports,
-    is the backend's own typed API: QDash never reads either.
+    What a plugin author writes, by need:
 
-    The class methods below describe a backend before any instance exists, so the
-    workflow can plan and schedule a run on any backend without naming it.
+    * **Required**: set ``name`` and implement :meth:`connect`.
+    * **Override when it applies**: :meth:`disconnect` (release what ``connect`` acquired),
+      :meth:`version`, :meth:`prepare_for_execution` (files or checks before ``connect``),
+      :meth:`capture_progress`, ``supported_task_backends``, and ``capabilities`` or
+      :meth:`get_capabilities` (opt-in behavior, below).
+    * **Planning hooks** (class methods, read before any instance exists, so the workflow
+      can plan a run on any backend without naming it): :meth:`load_wiring_ir` and
+      :meth:`default_target_planner`.
+    * **Called by QDash, not overridden**: :meth:`get_capability`, :meth:`has_capability`,
+      :meth:`accepts_task`, :meth:`bind_calibration_data_provider`, and the stored
+      calibration readers :meth:`get_qubit_calibration_data`,
+      :meth:`get_coupling_calibration_data` and :meth:`get_task_result_parameters`, which a
+      task's input resolution uses.
+
+    How a backend's tasks reach its session, and any connection state it reports, is the
+    backend's own typed API: QDash never reads either.
 
     Behavior only some backends offer is opt-in: list a capability from
     :mod:`qdash.plugin_sdk.capabilities` in ``capabilities``, or return it from
@@ -130,7 +141,8 @@ class BaseBackend(ABC):
     repository sync), :class:`~qdash.plugin_sdk.SessionModeCapability` (control layouts),
     :class:`~qdash.plugin_sdk.BeforeTaskRunHook` (a check just before each task measures),
     :class:`~qdash.plugin_sdk.SharedResourceCapability` (a lease on shared lab resources),
-    and :class:`~qdash.plugin_sdk.WiringCapability` (MUX constraints and wiring files).
+    :class:`~qdash.plugin_sdk.WiringCapability` (MUX constraints and wiring files), and
+    :class:`~qdash.plugin_sdk.BatchCapability` (how many targets one batch may hold).
     QDash resolves a capability on the class for class-level lookups, such as wiring paths
     and configuration sync, so list one in ``capabilities`` when it does not need the
     instance.
@@ -156,24 +168,21 @@ class BaseBackend(ABC):
     def load_wiring_ir(cls, chip_id: str) -> "WiringIR | None":
         """The chip's wiring as a hardware-neutral ``WiringIR``, or ``None`` if there is none.
 
-        A backend converts its native wiring here so the generic scheduler plugins can
-        avoid hardware conflicts without reading the backend's format.
+        A backend converts its native wiring here so QDash's scheduling can avoid hardware
+        conflicts without reading the backend's format. Planning asks the backend
+        instance it plans with, so a backend whose wiring lives in its options may answer
+        per instance, as long as the class itself still answers (``None`` when it knows
+        none without them).
         """
         return None
 
     @classmethod
-    def default_one_qubit_scheduler_plugin(cls) -> "OneQubitSchedulerPlugin | None":
-        """The 1-qubit scheduler plugin a run uses when it names none.
+    def default_target_planner(cls, kind: "TargetPlanKind") -> "TargetPlanner | None":
+        """The target planner a calibration step of ``kind`` uses when it names none.
 
-        ``None``, the default, selects QDash's ``resource-conflict-1q`` plugin.
-        """
-        return None
-
-    @classmethod
-    def default_two_qubit_scheduler_plugin(cls) -> "TwoQubitSchedulerPlugin | None":
-        """The 2-qubit scheduler plugin a run uses when it names none.
-
-        ``None``, the default, selects QDash's ``resource-conflict-2q`` plugin.
+        ``None``, the default, selects QDash's ``identity`` planner, which runs every
+        candidate as given. A backend whose steps need scientific target selection (a
+        direction for cross-resonance couplings, say) returns its own planner here.
         """
         return None
 

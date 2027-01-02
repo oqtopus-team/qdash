@@ -24,7 +24,7 @@ MODEL = ChipRoundModel(wiring=WIRING, coupling_ids=frozenset({"0-1", "4-5", "8-9
 
 def _spec(*steps: dict[str, Any], targets: dict[str, Any] | None = None) -> dict[str, Any]:
     return {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": targets or {"qids": ["0", "8", "1", "9"]},
         "steps": list(steps),
     }
@@ -72,10 +72,11 @@ def test_schema_and_catalog_expose_manual_modes() -> None:
     assert "manual" in one_qubit["execution_mode"]["enum"]
     assert "rounds" in one_qubit
     mode = definitions["TwoQubitStep"]["properties"]["execution_mode"]
-    assert mode["default"] == "automatic" and set(mode["enum"]) == {"automatic", "manual"}
+    assert mode["default"] == "automatic"
+    assert set(mode["enum"]) == {"automatic", "manual", "auto"}
     catalog = _service()[0].catalog("project", "qubex_emulator")
-    assert catalog.one_qubit_execution_modes[-1] == "manual"
-    assert catalog.two_qubit_execution_modes == ["automatic", "manual"]
+    assert catalog.one_qubit_execution_modes[-2:] == ["manual", "auto"]
+    assert catalog.two_qubit_execution_modes == ["automatic", "manual", "auto"]
 
 
 def test_automatic_specs_dump_and_digest_as_before() -> None:
@@ -111,7 +112,10 @@ def test_manual_specs_round_trip_through_their_dump() -> None:
 @pytest.mark.parametrize(
     ("step", "message"),
     [
-        (_one_qubit(rounds=[["0"]]), "rounds is only accepted with execution_mode='manual'"),
+        (
+            _one_qubit(execution_mode="parallel_by_mux", rounds=[["0"]]),
+            "rounds is only accepted with execution_mode='manual'",
+        ),
         (_one_qubit(execution_mode="manual"), "requires rounds"),
         (_one_qubit(execution_mode="manual", rounds=[[0]]), "Input should be a valid string"),
         (

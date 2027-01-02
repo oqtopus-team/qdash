@@ -170,7 +170,7 @@ def assert_valid_plugin_spec(plugin: PluginSpec, *, check_references: bool = Fal
             )
     nested: tuple[tuple[str, Sequence[object]], ...] = (
         ("tasks for backend", plugin.tasks),
-        ("scheduler", plugin.schedulers),
+        ("target planner", plugin.target_planners),
         ("hook", plugin.hooks),
         ("before-hook", plugin.before_hooks),
         ("route", plugin.routes),
@@ -192,7 +192,7 @@ def _check_references(owner: str, plugin: PluginSpec) -> None:
         for backend in plugin.backends
     ]
     for kind, specs in (
-        ("scheduler", plugin.schedulers),
+        ("target planner", plugin.target_planners),
         ("hook", plugin.hooks),
         ("before-hook", plugin.before_hooks),
         ("route", plugin.routes),
@@ -395,8 +395,9 @@ def assert_backend_conforms(
     The backend is connected, queried, and disconnected: ``version()`` must answer while
     connected, and ``disconnect()`` must be safe to call again on a released backend.
     ``get_capabilities()`` must return a tuple of ``BackendCapability`` that
-    ``has_capability()`` reports as a ``bool``. How the backend exposes its session is its own
-    API, so the plugin's tests cover it.
+    ``has_capability()`` reports as a ``bool``, and keep every capability the class declares
+    in ``capabilities`` (an override that rebuilds the tuple by hand must not drop one). How
+    the backend exposes its session is its own API, so the plugin's tests cover it.
 
     Args:
         backend: A backend built the way the plugin's adapter builds it.
@@ -460,6 +461,13 @@ def _check_backend_capabilities(backend: BaseBackend, owner: str) -> None:
             backend.has_capability(type(capability)),
             f"{owner} get_capabilities() lists {type(capability).__name__}, but "
             "has_capability() denies it",
+        )
+    declared = type(backend).capabilities
+    for capability in declared:
+        _check(
+            any(isinstance(found, type(capability)) for found in capabilities),
+            f"{owner} declares {type(capability).__name__} in its class capabilities, but "
+            "get_capabilities() leaves it out; start the override from *self.capabilities",
         )
 
 

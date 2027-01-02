@@ -10,7 +10,7 @@ import pytest
 
 from qdash.common.mux_mapping import MuxMapping
 from qdash.workflow.calibtasks.instances import generate_task_instances
-from qdash.workflow.service._internal.execution.call_errors import aborts_batch_retry
+from qdash.workflow.execution.task.errors import aborts_batch_retry
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.tasks._runtime.quel3_workarounds import Quel3HardwareStateError
 from qdash_qubex.tasks._runtime.validation import require_ef_configuration

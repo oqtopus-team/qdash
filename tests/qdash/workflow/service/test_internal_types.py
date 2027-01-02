@@ -9,20 +9,22 @@ from typing import Any, get_type_hints
 
 import pytest
 
-from qdash.workflow.engine.task_parameters import ResolvedTaskInstanceParams
-from qdash.workflow.service._internal.types import (
-    CalibrationPlanDict,
+from qdash.workflow.execution.call_types import (
     FailedCallResultDict,
+    SkippedCallResultDict,
+    SuccessCallResultDict,
+    TargetCallSummaryDict,
+)
+from qdash.workflow.planning.task_parameters import ResolvedTaskInstanceParams
+from qdash.workflow.service.github import GitHubIntegration
+from qdash.workflow.service.types import (
+    CalibrationPlanDict,
     GitHubPushResultsDict,
     HardwareReservationNoteDict,
     PlanContentDict,
     PlannedStepDict,
-    SkippedCallResultDict,
     StepResultsDict,
-    SuccessCallResultDict,
-    TargetCallSummaryDict,
 )
-from qdash.workflow.service.github import GitHubIntegration
 
 
 @pytest.mark.parametrize(

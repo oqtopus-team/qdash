@@ -40,7 +40,7 @@ from __future__ import annotations
 
 import logging
 from abc import ABC, abstractmethod
-from collections.abc import Callable, Hashable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Hashable, Iterable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
 from enum import Enum, auto
@@ -49,12 +49,14 @@ from typing import TYPE_CHECKING, Any
 from qdash.dbmodel.odm import encode_bson
 from qdash.repository.calibration_state.types import (
     CalibrationTarget,
+    CalibrationTargetType,
     CalibrationWriteOptions,
     CalibrationWriteResult,
     StoredParameter,
     parameter_matches,
 )
 from qdash.repository.calibration_state.validation import (
+    check_bulk_read,
     check_parameter_name,
     check_parameters,
     check_target,
@@ -315,8 +317,12 @@ class AtomicCalibrationStateStore(ABC):
         check_target(target)
         check_parameters(parameters)
         values = {name: self._normalize(encode_bson(value)) for name, value in parameters.items()}
-        merged_names = {name for name, value in parameters.items() if isinstance(value, Mapping)}
-        expected = self._checked_expected(options)
+        merged_names = {
+            name
+            for name, value in parameters.items()
+            if isinstance(value, Mapping) and not options.replace_existing
+        }
+        expected, expected_revisions = self._checked_expected(options)
         attribution = Attribution(options.username, self._user_id(options.username))
 
         for _ in range(_MAX_ATTEMPTS):
@@ -324,14 +330,16 @@ class AtomicCalibrationStateStore(ABC):
             if stored is None:
                 if not options.create_if_missing:
                     raise ValueError(missing_target_message(target))
-                if any(parameter.present for parameter in expected.values()):
+                if any(parameter.present for parameter in expected.values()) or any(
+                    expected_revisions.values()
+                ):
                     return CalibrationWriteResult(applied=False, created=False)
                 result = self._create(target, values, attribution, options)
                 if result is not None:
                     return result
                 continue
             data = stored.state.data
-            if not self._expected_match(data, expected):
+            if not self._expected_match(stored.state, expected, expected_revisions):
                 return CalibrationWriteResult(
                     applied=False, created=False, previous_values=_present(data, values)
                 )
@@ -344,7 +352,9 @@ class AtomicCalibrationStateStore(ABC):
                 )
                 for name, value in values.items()
             }
-            before = self._write(stored, expected, written, attribution, options)
+            before = self._write(
+                stored, {*expected, *expected_revisions}, written, attribution, options
+            )
             if before is None:
                 continue
             logger.debug(
@@ -363,6 +373,7 @@ class AtomicCalibrationStateStore(ABC):
                 created=False,
                 previous_values=_present(before.data, written),
                 updated_values={name: deepcopy(p.value) for name, p in written.items()},
+                revisions={name: before.revisions.get(name, 0) + 1 for name in written},
             )
         raise RuntimeError(_contended_message(target))
 
@@ -372,24 +383,31 @@ class AtomicCalibrationStateStore(ABC):
         """Atomically remove ``name``; see ``CalibrationStateStore.delete_parameter``."""
         check_target(target)
         check_parameter_name(name)
-        expected = self._checked_expected(options)
+        expected, expected_revisions = self._checked_expected(options)
+        guarded = bool(expected or expected_revisions)
         attribution = Attribution(options.username, self._user_id(options.username))
 
         for _ in range(_MAX_ATTEMPTS):
             stored = self._find(target, options.username)
             if stored is None:
+                if guarded:
+                    return CalibrationWriteResult(applied=False, created=False)
                 raise ValueError(missing_target_message(target))
             data = stored.state.data
             if name not in data:
+                if guarded:
+                    return CalibrationWriteResult(applied=False, created=False)
                 raise ValueError(
                     f"Parameter {name} not found for {target.target_type} {target.qid}"
                 )
-            if not self._expected_match(data, expected):
+            if not self._expected_match(stored.state, expected, expected_revisions):
                 return CalibrationWriteResult(
                     applied=False, created=False, previous_values=_present(data, (name,))
                 )
             written = {name: StoredParameter(False)}
-            before = self._write(stored, expected, written, attribution, options)
+            before = self._write(
+                stored, {*expected, *expected_revisions}, written, attribution, options
+            )
             if before is None:
                 continue
             after = {key: value for key, value in before.data.items() if key != name}
@@ -399,21 +417,64 @@ class AtomicCalibrationStateStore(ABC):
             )
         raise RuntimeError(_contended_message(target))
 
+    def read_parameters_with_revisions(
+        self, target: CalibrationTarget, names: Sequence[str] | None = None
+    ) -> tuple[dict[str, Any], dict[str, int]] | None:
+        """The stored parameters (only ``names`` when given) and each one's
+        ``data_revisions`` entry, read together; None when the target is absent."""
+        check_target(target)
+        if target.project_id is None:
+            raise ValueError("Only a calibration target in a project can be read")
+        wanted = None if names is None else {check_parameter_name(name) for name in names}
+        stored = self._find(target, "")
+        if stored is None:
+            return None
+        state = stored.state
+        data = {
+            name: deepcopy(value)
+            for name, value in state.data.items()
+            if wanted is None or name in wanted
+        }
+        return data, {name: state.revisions.get(name, 0) for name in data}
+
+    def read_many_parameters_with_revisions(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        target_type: CalibrationTargetType,
+        qids: Sequence[str],
+        names: Sequence[str] | None = None,
+    ) -> dict[str, tuple[dict[str, Any], dict[str, int]]]:
+        """``read_parameters_with_revisions`` of every target in ``qids``, keyed by qid; a
+        target that does not exist is left out. Reads them one by one; a store that can read
+        them together overrides this."""
+        unique = check_bulk_read(project_id, chip_id, target_type, qids, names)
+        found: dict[str, tuple[dict[str, Any], dict[str, int]]] = {}
+        for qid in unique:
+            target = CalibrationTarget(project_id, chip_id, qid, target_type)
+            read = self.read_parameters_with_revisions(target, names)
+            if read is not None:
+                found[qid] = read
+        return found
+
     def _write(
         self,
         stored: StoredTarget,
-        expected: Mapping[str, StoredParameter],
+        expected: Collection[str],
         written: Mapping[str, StoredParameter],
         attribution: Attribution,
         options: CalibrationWriteOptions,
     ) -> TargetState | None:
-        """Store ``written`` while the target is as read; its state before, or None on a miss.
+        """Store ``written`` while it and the ``expected`` parameters are as read; the
+        target's state before, or None on a miss.
 
         A write that is rolled back on a failed snapshot joins each parameter's pending
         writes; one that is not becomes the base of any pending entry right away.
         """
         state = stored.state
         tracked = _rolls_back(options)
+        pinned = {*written, *expected}
         bookkeeping: dict[str, dict[str, Any] | None] = {}
         for name, parameter in written.items():
             previous = state.revisions.get(name, 0)
@@ -430,10 +491,8 @@ class AtomicCalibrationStateStore(ABC):
             ).as_record()
         return self._update(
             stored.key,
-            conditions={
-                name: StoredParameter.of(state.data, name) for name in {*written, *expected}
-            },
-            revisions={name: state.revisions.get(name, 0) for name in written},
+            conditions={name: StoredParameter.of(state.data, name) for name in pinned},
+            revisions={name: state.revisions.get(name, 0) for name in pinned},
             set_values={name: p.value for name, p in written.items() if p.present},
             unset_names=[name for name, p in written.items() if not p.present],
             attribution=attribution,
@@ -443,18 +502,25 @@ class AtomicCalibrationStateStore(ABC):
             unsettled=bookkeeping,
         )
 
-    def _checked_expected(self, options: CalibrationWriteOptions) -> dict[str, StoredParameter]:
+    def _checked_expected(
+        self, options: CalibrationWriteOptions
+    ) -> tuple[dict[str, StoredParameter], dict[str, int]]:
         expected: dict[str, StoredParameter] = dict(options.expected_parameters or {})
-        for name in expected:
+        revisions: dict[str, int] = dict(options.expected_revisions or {})
+        for name in (*expected, *revisions):
             check_parameter_name(name)
-        return expected
+        return expected, revisions
 
     @staticmethod
-    def _expected_match(data: Mapping[str, Any], expected: Mapping[str, StoredParameter]) -> bool:
+    def _expected_match(
+        state: TargetState,
+        expected: Mapping[str, StoredParameter],
+        revisions: Mapping[str, int],
+    ) -> bool:
         return all(
-            parameter_matches(StoredParameter.of(data, name), parameter)
+            parameter_matches(StoredParameter.of(state.data, name), parameter)
             for name, parameter in expected.items()
-        )
+        ) and all(state.revisions.get(name, 0) == revision for name, revision in revisions.items())
 
     def _create(
         self,
@@ -489,7 +555,12 @@ class AtomicCalibrationStateStore(ABC):
             options,
             attribution,
         )
-        return CalibrationWriteResult(applied=True, created=True, updated_values=deepcopy(values))
+        return CalibrationWriteResult(
+            applied=True,
+            created=True,
+            updated_values=deepcopy(values),
+            revisions=dict.fromkeys(values, 1),
+        )
 
     def _settle_or_roll_back(
         self,
@@ -521,7 +592,9 @@ class AtomicCalibrationStateStore(ABC):
                 attribution,
                 stored.snapshot_source(before.revision + 1),
             )
-        except Exception:
+        except BaseException:
+            # Failed or interrupted after the update: the write must not outlive its missing
+            # snapshot, so it is reverted before the error propagates.
             if options.rollback_on_history_failure:
                 self._roll_back(target, stored, changes)
             raise

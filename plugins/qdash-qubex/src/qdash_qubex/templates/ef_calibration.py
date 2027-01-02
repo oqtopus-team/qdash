@@ -90,7 +90,6 @@ def ef_calibration(
         OneQubit(
             step_id="ef_calibration",
             tasks=ef_calibration_tasks(configuration_mode),
-            execution_mode="parallel_by_round",
         )
     ]
 

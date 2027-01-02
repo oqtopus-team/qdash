@@ -16,11 +16,16 @@ import threading
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from importlib import metadata
-from typing import TYPE_CHECKING, Any, ClassVar, Final
+from typing import TYPE_CHECKING, Any, ClassVar, Final, Protocol
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BackendCapability, BaseBackend, SharedResourceCapability
+from qdash.plugin_sdk import (
+    BackendCapability,
+    BaseBackend,
+    BatchCapability,
+    SharedResourceCapability,
+)
 from qdash_qm.backend.config import (
     ClusterTarget,
     QMBackendOptions,
@@ -36,9 +41,11 @@ from qdash_qm.backend.session import (
     ClusterSessionClosedError,
     ProgramRunner,
 )
+from qdash_qm.backend.wiring import quam_wiring_ir
 
 if TYPE_CHECKING:
-    from qdash_qm.backend.session import QuaProgramRequest, QuaProgramResult
+    from qdash.plugin_sdk import TargetPlanKind, TargetPlanner, WiringIR
+    from qdash_qm.backend.session import QuaBatchRequest, QuaProgramRequest, QuaProgramResult
 
 MISSING_QM_MESSAGE: Final = (
     "The qm backend needs the QM Python SDK (qm-qua) and QuAM. Install the plugin with its "
@@ -71,6 +78,26 @@ class SharedClusterCapability(SharedResourceCapability):
     queue_timeout_s: float = 0.0
 
 
+class _WiringLoader(Protocol):
+    def __call__(self, chip_id: str) -> WiringIR | None: ...
+
+
+def _no_wiring(chip_id: str) -> WiringIR | None:
+    return None
+
+
+class _QuamWiring:
+    """``QMBackend.load_wiring_ir``: the QuAM wiring of the backend it is read from.
+
+    The wiring lives in a backend's options, so the class alone describes none, as
+    ``BaseBackend.load_wiring_ir`` does, while a backend instance describes its QuAM
+    state's wiring. QDash asks the backend instance it plans with.
+    """
+
+    def __get__(self, backend: QMBackend | None, owner: type[QMBackend]) -> _WiringLoader:
+        return _no_wiring if backend is None else backend.quam_wiring_ir
+
+
 def _default_runner_factory(options: QMBackendOptions, state: QuamState) -> ProgramRunner:
     # runtime.py imports qm and quam only inside open_qm_runner, which raises an ImportError
     # naming the worker extra when they are missing.
@@ -83,9 +110,10 @@ class QMBackend(BaseBackend):
     """Run QUA calibration programs for QDash tasks of the ``qm`` backend."""
 
     name: str = "qm"
-    # Instance-independent capabilities; get_capabilities() adds the cluster coordination
-    # this instance's options configure.
+    # Instance-independent capabilities; get_capabilities() adds the batching and the
+    # cluster coordination this instance's options and QuAM state configure.
     capabilities: ClassVar[tuple[BackendCapability, ...]] = ()
+    load_wiring_ir = _QuamWiring()
 
     def __init__(
         self,
@@ -107,6 +135,33 @@ class QMBackend(BaseBackend):
         self._session: ClusterSession | None = None
         # The loaded QuAM state and the cluster it resolves to, kept until disconnect().
         self._resolved: tuple[QuamState, ClusterTarget] | None = None
+
+    @override
+    @classmethod
+    def default_target_planner(cls, kind: TargetPlanKind) -> TargetPlanner | None:
+        """``qm-cluster`` for every step it plans: the cluster has no MUX to order by, so it
+        only hints which targets share a QUA program."""
+        # Imported here, so building the backend never loads the planner module.
+        from qdash_qm.schedulers import QMTargetPlanner
+
+        planner = QMTargetPlanner()
+        return planner if kind in planner.supported_kinds else None
+
+    def quam_wiring_ir(self, chip_id: str) -> WiringIR | None:
+        """The controller ports of each qubit of this backend's QuAM wiring, as a
+        ``WiringIR`` (see :mod:`qdash_qm.backend.wiring`).
+
+        ``None`` for a chip other than the backend's own, or a state without wiring.
+
+        Raises:
+            QuamStateError: If the QuAM state cannot be loaded.
+
+        """
+        own = self._config.get("chip_id")
+        if own is not None and str(own) != chip_id:
+            return None
+        state, _ = self._resolve()
+        return quam_wiring_ir(self.options, state)
 
     @property
     def config(self) -> Mapping[str, Any]:
@@ -211,18 +266,28 @@ class QMBackend(BaseBackend):
 
     @override
     def get_capabilities(self) -> tuple[BackendCapability, ...]:
-        """Return the class capabilities plus this instance's cluster coordination.
+        """Return the class capabilities plus this instance's batching and cluster coordination.
+
+        One QUA program measures up to ``max_batch_qubits`` qubits simultaneously, or every
+        qubit of the QuAM state (at least two); one coupling at a time. A step batches the
+        tasks whose runner measures simultaneously without being asked.
 
         The cluster key is resolved from the options and the QuAM ``network`` section, as the
         lock uses it. When the state cannot be loaded, the key falls back to the options
         alone; such a backend fails to connect, so it never holds a lease under that key.
         """
         try:
-            target = self.cluster_target
+            state, target = self._resolve()
+            qubits = len(state.qubit_names)
         except QuamStateError:
-            target = self.options.configured_target
+            target, qubits = self.options.configured_target, 0
         return (
             *self.capabilities,
+            BatchCapability(
+                max_one_qubit_batch=self.options.max_batch_qubits or max(2, qubits),
+                max_two_qubit_batch=1,
+                auto_batch_modes=frozenset({"simultaneous"}),
+            ),
             SharedClusterCapability(
                 resource_keys=(target.key,) if target.key else (),
                 cluster_key=target.key,
@@ -271,3 +336,15 @@ class QMBackend(BaseBackend):
 
         """
         return self.get_instance().run(request)
+
+    def run_qua_batch(self, batch: QuaBatchRequest) -> tuple[QuaProgramResult, ...]:
+        """Run one QUA program that measures ``batch``'s qubits simultaneously.
+
+        The cluster is claimed once for the program, as for :meth:`run_qua_program`; each
+        request gets its own result.
+
+        Raises:
+            ClusterBusyError: If the cluster, its queue, or its ports stay busy too long.
+
+        """
+        return self.get_instance().run_batch(batch)

@@ -89,6 +89,7 @@ incompatible-method-override = "ignore"
 include = [
     "src/qdash_qm/backend/runtime.py",
     "src/qdash_qm/tasks/qua_compat.py",
+    "src/qdash_qm/tasks/sweep.py",
     "src/qdash_qm/tasks/one_qubit_coarse/**",
     "src/qdash_qm/tasks/measurement/**",
 ]

@@ -5,6 +5,7 @@ from pathlib import Path
 import pytest
 
 from qdash.api.services.flow.templates import TemplateCatalog
+from qdash.datamodel.calibration_spec import step_name
 from qdash.workflow import sweep
 from qdash.workflow.service.calibration_flow import session_name_of
 from qdash_qubex.templates import qubit_health_check
@@ -19,7 +20,7 @@ def test_health_check_appends_measurement_only_ef_after_coherence_calls(
     health = qubit_health_check.qubit_health_check(username="alice", chip_id="64Q", qids=["0"])
 
     (health_step,) = health["steps"]
-    assert health_step.name == "qubit_health_check"
+    assert step_name(health_step) == "qubit_health_check"
     assert health_step.execution_mode == "parallel_by_round"
 
     ramsey, configure, chevron = health_step.tasks[-3:]

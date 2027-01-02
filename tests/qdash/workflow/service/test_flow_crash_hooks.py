@@ -15,20 +15,19 @@ from __future__ import annotations
 
 import runpy
 from types import SimpleNamespace
+from typing import Any
 from unittest.mock import patch
 
 import pytest
 
+from qdash.common.execution_resources import UNCONFIRMED_WORKERS_NOTE_KEY
 from qdash.datamodel.system_info import SystemInfoModel
 from qdash.dbmodel.execution.execution_history import ExecutionHistoryDocument
 from qdash.dbmodel.execution.execution_lock import ExecutionLockDocument
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
-from qdash.workflow.service._internal.lifecycle import (
-    on_flow_cancellation,
-    on_flow_crashed,
-    on_flow_failure,
-)
+from qdash.workflow.execution.session import INTERRUPTED_WORKER_REASON
+from qdash.workflow.service.lifecycle import on_flow_cancellation, on_flow_crashed, on_flow_failure
 
 PROJECT_ID = "proj-1270"
 FLOW_RUN_ID = "flow-run-1270"
@@ -40,6 +39,7 @@ def _make_execution(
     execution_id: str = "exec-1",
     flow_run_id: str = FLOW_RUN_ID,
     project_id: str = PROJECT_ID,
+    note: dict[str, Any] | None = None,
 ) -> ExecutionHistoryDocument:
     """Create and save an ExecutionHistoryDocument with the given status."""
     doc = ExecutionHistoryDocument(
@@ -48,7 +48,7 @@ def _make_execution(
         name="test-flow",
         execution_id=execution_id,
         calib_data_path="/tmp/calib",
-        note={"flow_run_id": flow_run_id},
+        note={"flow_run_id": flow_run_id, **(note or {})},
         status=status,
         tags=["test"],
         chip_id="chip-1",
@@ -227,7 +227,7 @@ def test_single_task_terminal_hooks_release_preparing_reservation(
     init_db, hook_name, terminal_status, concurrent_claim, omitted_project
 ) -> None:
     """A task interrupted before initialization releases only its own API claim."""
-    from qdash.workflow.service._internal.flows import single_task_flow
+    from qdash.workflow.service.flows import single_task_flow
 
     registered = {}
 
@@ -282,3 +282,42 @@ def test_hook_without_project_id_skips_missing_or_ambiguous_history(init_db, pro
         assert execution is not None
         assert execution.status == "running"
         assert MongoExecutionLockRepository().get_lock_status(project_id)
+
+
+@pytest.mark.parametrize("hook", [on_flow_failure, on_flow_crashed], ids=["failure", "crashed"])
+@pytest.mark.parametrize(
+    ("unconfirmed", "reason"),
+    [
+        (True, "OSError: lost"),
+        (True, INTERRUPTED_WORKER_REASON),
+        (False, ""),
+    ],
+    ids=["lost_worker", "interrupted_worker", "plain_failure"],
+)
+def test_terminal_hooks_keep_the_lock_of_a_run_whose_workers_were_never_seen_to_end(
+    init_db, hook: Any, unconfirmed: bool, reason: str
+) -> None:
+    """A V2 run that lost track of a worker process, or was interrupted while one
+    measured, recorded the worker on its segment: the terminal hooks close the run, but
+    keep its lock and claims, so no other flow reaches the hardware until an operator
+    released them."""
+    held = {"batch-1": {"fence_path": "/fences/batch-1", "reason": reason}}
+    note = {UNCONFIRMED_WORKERS_NOTE_KEY: held} if unconfirmed else {}
+    _make_execution(status="failed", execution_id="exec-1", note=note)
+    _make_execution(status="running", execution_id="exec-2")
+    locks = MongoExecutionLockRepository()
+    assert locks.try_lock(PROJECT_ID, execution_id=f"flow:{FLOW_RUN_ID}", chip_id="chip-1")
+
+    hook(None, _fake_flow_run(), SimpleNamespace(message="worker lost"))
+
+    closed = _reload_execution("exec-2")
+    assert closed is not None and closed.status == "failed"
+    lock = ExecutionLockDocument.find_one({"project_id": PROJECT_ID}).run()
+    assert lock is not None
+    if unconfirmed:
+        assert lock.locked
+        assert [claim.execution_id for claim in lock.claims] == [f"flow:{FLOW_RUN_ID}"]
+        assert not locks.try_lock(PROJECT_ID, execution_id="flow:other", chip_id="chip-1")
+    else:
+        assert not lock.locked and lock.claims == []
+        assert locks.try_lock(PROJECT_ID, execution_id="flow:other", chip_id="chip-1")

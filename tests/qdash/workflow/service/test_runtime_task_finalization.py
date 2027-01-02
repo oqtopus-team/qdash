@@ -7,7 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
-from qdash.workflow.service._internal.runtime.task_finalization import (
+from qdash.workflow.execution.task_finalization import (
     finalize_stale_running_tasks,
     finalize_tasks_on_cancel,
 )
@@ -57,9 +57,7 @@ def repo(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
 @pytest.fixture
 def sleeps(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     slept: list[float] = []
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.runtime.task_finalization.time.sleep", slept.append
-    )
+    monkeypatch.setattr("qdash.workflow.execution.task_finalization.time.sleep", slept.append)
     return slept
 
 

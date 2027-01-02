@@ -7,6 +7,6 @@
  */
 
 /**
- * Plan-scoped step id; null for transforms and older runs
+ * Plan-scoped step id of a calibration step; null for others and older runs
  */
 export type RunStepProgressStepId = string | null;

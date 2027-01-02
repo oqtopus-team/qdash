@@ -9,7 +9,7 @@ import {
   searchSourceArguments,
 } from "../.test-dist/lib/guidance/source-guidance.js";
 
-const RUNNER = "qdash/workflow/engine/task/runner.py";
+const RUNNER = "qdash/workflow/execution/task/runner.py";
 
 /** A QDash API whose config directory holds one file, named like a source root on purpose. */
 async function fakeQDash(t, { fileContentStatus } = {}) {
@@ -36,7 +36,7 @@ async function fakeQDash(t, { fileContentStatus } = {}) {
         return send(404, { detail: "Could not tell which source root the path belongs to; pass root" });
       return send(200, {
         root: "qdash",
-        path: "workflow/engine/task/runner.py",
+        path: "workflow/execution/task/runner.py",
         start_line: 1,
         end_line: 2,
         total_lines: 900,
@@ -99,7 +99,7 @@ for (const prefix of ["", "./", "././"]) {
     const read = await run("qdash_read_source", JSON.parse(text.match(/qdash_read_source (\{.*\})/)[1]));
     assert.match(
       read.content[0].text,
-      /^qdash:workflow\/engine\/task\/runner\.py lines 1-2 of 900 \(revision unknown\)/,
+      /^qdash:workflow\/execution\/task\/runner\.py lines 1-2 of 900 \(revision unknown\)/,
     );
     assert.match(read.content[0].text, /Task runner/);
   });
@@ -107,10 +107,11 @@ for (const prefix of ["", "./", "././"]) {
 
 test("a traceback path rejected by the config API also gets source guidance", async (t) => {
   const { run } = await fakeQDash(t);
-  const text = (await run("qdash_query", { action: "file_content", path: "/app/qdash/workflow/engine/task/runner.py" }))
-    .content[0].text;
+  const text = (
+    await run("qdash_query", { action: "file_content", path: "/app/qdash/workflow/execution/task/runner.py" })
+  ).content[0].text;
   assert.match(text, /config file API: 400 \/config\/files\/content: Path outside allowed directory/);
-  assert.ok(text.includes('qdash_read_source {"path":"/app/qdash/workflow/engine/task/runner.py"}'));
+  assert.ok(text.includes('qdash_read_source {"path":"/app/qdash/workflow/execution/task/runner.py"}'));
 });
 
 test("config file_content reads are unchanged, including a config path named qdash", async (t) => {
@@ -181,7 +182,7 @@ test("source path recognition and read arguments", () => {
   for (const path of [
     RUNNER,
     "/app/qdash",
-    "workflow/engine/x.py",
+    "workflow/execution/x.py",
     "lib/python3.11/site-packages/qubex/y.yaml",
     "qubex/z",
   ]) {
@@ -190,7 +191,7 @@ test("source path recognition and read arguments", () => {
   for (const path of ["qubex-config.yaml", "64Qv3/params/qubit.yaml", "", undefined])
     assert.ok(!looksLikeSourcePath(path), String(path));
   assert.deepEqual(readSourceArguments(RUNNER), { path: RUNNER });
-  assert.deepEqual(readSourceArguments("workflow/engine/x.py"), { root: "qdash", path: "workflow/engine/x.py" });
+  assert.deepEqual(readSourceArguments("workflow/execution/x.py"), { root: "qdash", path: "workflow/execution/x.py" });
 });
 
 test("package-qualified non-Python paths normalize before root recognition", () => {
@@ -224,7 +225,7 @@ test("absolute config paths keep the config API error instead of source guidance
     );
   }
   assert.equal(looksLikeSourcePath("/app/qdash"), true);
-  assert.equal(looksLikeSourcePath("/app/qdash/workflow/engine/task/runner.py"), true);
+  assert.equal(looksLikeSourcePath("/app/qdash/workflow/execution/task/runner.py"), true);
 });
 
 test("recovery search finds a file even when its old parent directory is missing", async (t) => {

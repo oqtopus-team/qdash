@@ -30,8 +30,8 @@ from prefect.utilities.schema_tools import validate
 
 from qdash.api.schemas.flow import ExecuteFlowRequest
 from qdash.datamodel.task_call import StepCalls
-from qdash.workflow.service._internal.definitions import runtime_steps
-from qdash.workflow.service._internal.settings import WorkerSpec
+from qdash.workflow.execution.settings import WorkerSpec
+from qdash.workflow.service.spec_conversion import validated_steps
 from tests.qdash.workflow.template_modules import import_template
 
 CALLS: list[dict[str, Any]] = [
@@ -60,14 +60,14 @@ TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
 
 
 class _RecordingCalibrationSession:
-    """Returns the runtime steps the worker builds from the template's definitions."""
+    """Returns the spec steps the worker validates the template's definitions to."""
 
     @classmethod
     def from_context(cls, *args: Any, **kwargs: Any) -> _RecordingCalibrationSession:
         return cls()
 
     def run(self, targets: Any, steps: list[Any], **kwargs: Any) -> list[Any]:
-        return runtime_steps(steps)
+        return list(validated_steps(steps))
 
 
 def _wire(parameters: dict[str, Any]) -> dict[str, Any]:
@@ -131,10 +131,10 @@ def check(module_name: str, function: str, required: dict[str, Any]) -> dict[str
         "wire_tasks": parameters["tasks"],
         "validated_types": [type(call).__name__ for call in validated["tasks"]],
         "validated": [call.model_dump(exclude_none=True) for call in validated["tasks"]],
-        "step_type": type(step).__name__,
+        "step_type": step.type,
         "step_calls": [call.model_dump(exclude_none=True) for call in step.tasks],
         "default_tasks_parameter": defaults.get("tasks"),
-        "default_step_type": type(default_step).__name__,
+        "default_step_type": default_step.type,
         "default_call_count": len(default_step.tasks),
         "default_types": sorted({type(call).__name__ for call in default_step.tasks}),
         "duplicate_error": duplicate_error,
@@ -153,7 +153,7 @@ def worker_spec_contract() -> dict[str, Any]:
     from qdash.common.mux_mapping import MuxMapping, MuxMappingSnapshot
     from qdash.datamodel.task_call import TaskCall as Call
     from qdash.datamodel.task_call import normalize_calls
-    from qdash.workflow.service._internal.settings import (
+    from qdash.workflow.execution.settings import (
         ReservationScope,
         RuntimeSettings,
         SnapshotSource,

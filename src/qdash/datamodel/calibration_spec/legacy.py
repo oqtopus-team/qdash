@@ -1,4 +1,4 @@
-"""Rejection of specs written for versions before 3.
+"""Rejection of specs written for versions before 4.
 
 QDash does not convert older specs; it names each change a spec needs.
 """
@@ -57,18 +57,36 @@ SPEC_V3_CHANGES = (
     f"{SPEC_VERSION} and resubmit; QDash does not convert older specs."
 )
 
+_V4_CHANGES = (
+    "Calibration spec version 4 decides FilterByStatus and FilterByMetric qubit by qubit: a "
+    "qubit that passes goes on to the later steps without waiting for the others. Add a "
+    '{"type": "Barrier"} step where every target must finish first.'
+)
+SPEC_V4_CHANGES = (
+    f"{_V4_CHANGES} Set spec_version to {SPEC_VERSION} and resubmit; QDash does not convert "
+    "older specs."
+)
+
+
+def spec_changes(spec: Mapping[str, Any]) -> str:
+    """Every change between ``spec``'s version and the current one."""
+    if spec.get("spec_version") == 3:
+        return SPEC_V4_CHANGES
+    return f"{_V4_CHANGES} {SPEC_V3_CHANGES}"
+
 
 class UnsupportedCalibrationSpecError(ValueError):
     """A spec of an earlier version, or one using step types that version 3 removed.
 
-    ``problems`` holds ``(path, message)`` pairs; the message of the error also
-    describes every change version 3 made, since QDash does not convert specs.
+    ``problems`` holds ``(path, message)`` pairs; the message of the error also gives
+    ``changes``, those made since the spec's version (see :func:`spec_changes`), since QDash
+    does not convert specs.
     """
 
-    def __init__(self, problems: list[tuple[str, str]]) -> None:
+    def __init__(self, problems: list[tuple[str, str]], changes: str) -> None:
         self.problems = problems
         details = "; ".join(f"{path}: {message}" for path, message in problems)
-        super().__init__(f"{details}. {SPEC_V3_CHANGES}")
+        super().__init__(f"{details}. {changes}")
 
 
 def _removed_step_problem(step_type: str, step: Mapping[str, Any]) -> str:
@@ -88,9 +106,9 @@ def _removed_step_problem(step_type: str, step: Mapping[str, Any]) -> str:
 
 
 def legacy_spec_problems(spec: Mapping[str, Any]) -> list[tuple[str, str]]:
-    """What keeps an older spec from being a version 3 spec, as (path, message) pairs.
+    """What keeps an older spec from being a version 4 spec, as (path, message) pairs.
 
-    Empty for a spec that states version 3 and uses no removed step type; such a spec
+    Empty for a spec that states version 4 and uses no removed step type; such a spec
     may still be invalid for other reasons, which validation reports.
     """
     problems: list[tuple[str, str]] = []
@@ -123,7 +141,7 @@ def legacy_spec_problems(spec: Mapping[str, Any]) -> list[tuple[str, str]]:
             and "call_id" not in step
             and isinstance(metric, str)
             and metric in FORMER_ONE_QUBIT_METRICS
-            and version != SPEC_VERSION
+            and version not in (3, SPEC_VERSION)
         ):
             problems.append(
                 (
@@ -143,4 +161,4 @@ def check_spec_version(spec: Mapping[str, Any]) -> None:
     Older specs are not converted; the error names each change the spec needs.
     """
     if problems := legacy_spec_problems(spec):
-        raise UnsupportedCalibrationSpecError(problems)
+        raise UnsupportedCalibrationSpecError(problems, spec_changes(spec))

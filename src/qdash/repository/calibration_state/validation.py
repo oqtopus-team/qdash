@@ -17,6 +17,8 @@ from typing import TYPE_CHECKING
 from pydantic import BaseModel
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from qdash.repository.calibration_state.types import CalibrationTarget
 
 _MEASURED_FIELDS = ("value", "error")
@@ -27,8 +29,37 @@ def check_target(target: CalibrationTarget) -> None:
     """Refuse a target without a chip, a qid, or a known type."""
     if not target.chip_id or not target.qid:
         raise ValueError("A calibration target needs a chip ID and a qid")
-    if target.target_type not in _TARGET_TYPES:
-        raise ValueError(f"Unknown calibration target type '{target.target_type}'")
+    check_target_type(target.target_type)
+
+
+def check_target_type(target_type: str) -> None:
+    """Refuse a target type other than qubit and coupling."""
+    if target_type not in _TARGET_TYPES:
+        raise ValueError(f"Unknown calibration target type '{target_type}'")
+
+
+def check_bulk_read(
+    project_id: str,
+    chip_id: str,
+    target_type: str,
+    qids: Sequence[str],
+    names: Sequence[str] | None,
+) -> list[str]:
+    """Check a read of many targets of one project, chip and type, before any query, and
+    return its distinct qids in order. Raises ``ValueError`` as a read of one target would
+    for the same project, chip, type, qid or parameter name, even when there is no qid."""
+    if not project_id:
+        raise ValueError("Only a calibration target in a project can be read")
+    if not chip_id:
+        raise ValueError("A calibration target needs a chip ID and a qid")
+    check_target_type(target_type)
+    if names is not None:
+        for name in names:
+            check_parameter_name(name)
+    unique = list(dict.fromkeys(qids))
+    if not all(unique):
+        raise ValueError("A calibration target needs a chip ID and a qid")
+    return unique
 
 
 def check_parameter_name(name: object) -> str:

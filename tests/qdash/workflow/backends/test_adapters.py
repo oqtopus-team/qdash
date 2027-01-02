@@ -27,7 +27,7 @@ from qdash.workflow.backends.adapters import (
     to_execution_config_view,
 )
 from qdash.workflow.backends.factory import create_backend_for_execution
-from qdash.workflow.engine.config import ExecutionConfig
+from qdash.workflow.execution.config import ExecutionConfig
 
 if TYPE_CHECKING:
     from collections.abc import Mapping

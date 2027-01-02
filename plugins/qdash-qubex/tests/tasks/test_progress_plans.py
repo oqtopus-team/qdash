@@ -3,7 +3,7 @@
 import pytest
 
 from qdash.plugin_sdk import ProgressPlan, RunParameterModel
-from qdash.workflow.engine.progress import resolve_progress_plan
+from qdash.workflow.execution.progress import resolve_progress_plan
 from qdash_qubex.tasks.base import QubexTask
 from qdash_qubex.tasks.one_qubit_coarse.check_adaptive_chevron import CheckAdaptiveChevron
 from qdash_qubex.tasks.one_qubit_coarse.check_ramsey import CheckRamsey

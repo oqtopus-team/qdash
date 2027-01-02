@@ -15,6 +15,7 @@ import pytest
 from typing_extensions import override
 
 from qdash.common.mux_mapping import MuxMapping, MuxMappingError
+from qdash.datamodel.calibration_spec import CalibrationSpec
 from qdash.plugin_sdk import (
     BackendCapability,
     BaseBackend,
@@ -33,16 +34,23 @@ from qdash.workflow.backends.adapters import (
     resolve_backend_class_capability,
 )
 from qdash.workflow.backends.registry import backend_class, register_backend
-from qdash.workflow.service._internal.execution.steps_runner import run_steps
+from qdash.workflow.service.spec_runner import run_spec_steps
 from qdash_qubex.backend import QubexBackend
 from qdash_qubex.config.paths import get_qubex_paths, qubex_wiring_path
 
 if TYPE_CHECKING:
     from pathlib import Path
 
-LIFECYCLE = "qdash.workflow.service._internal.runtime.execution_lifecycle"
-TOPOLOGY = "qdash.workflow.service._internal.runtime.topology"
-STEPS_RUNNER = "qdash.workflow.service._internal.execution.steps_runner"
+LIFECYCLE = "qdash.workflow.service.execution_lifecycle"
+TOPOLOGY = "qdash.workflow.service.topology"
+SPEC_RUNNER = "qdash.workflow.service.spec_runner"
+RABI_SPEC = CalibrationSpec.model_validate(
+    {
+        "spec_version": 4,
+        "targets": {"qids": ["0"]},
+        "steps": [{"type": "OneQubit", "tasks": [{"name": "CheckRabi"}]}],
+    }
+)
 
 # Qubex drives MUX N as qubits 4N..4N+3; these pairs are fine for the lab backend.
 PAIRED_LAYOUT = {0: [0, 2], 1: [1, 3]}
@@ -197,7 +205,7 @@ def test_backend_class_resolves_classes_factories_and_unknown_names(
 
 
 def test_execution_config_leaves_the_layout_to_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.engine.config import ExecutionConfig
+    from qdash.workflow.execution.config import ExecutionConfig
 
     monkeypatch.setenv("QUBEX_CONFIGURATION_MODE", "ge-ef-cr")
     config = ExecutionConfig(
@@ -217,8 +225,8 @@ def _runtime(
     monkeypatch: pytest.MonkeyPatch, backend_name: str, mapping: MuxMapping
 ) -> tuple[Any, MagicMock]:
     """An owner runtime whose chip topology resolves to ``mapping``, and its runner mock."""
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime, RuntimeRepositories
-    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.service.runtime import CalibrationRuntime, RuntimeRepositories
 
     lock_repo = MagicMock()
     lock_repo.try_lock.return_value = True
@@ -264,29 +272,27 @@ def test_runtime_applies_the_custom_mux_check_before_locking(
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
         runtime.initialize(["0"])
 
-    runtime._reservation.lock_repo.try_lock.assert_not_called()
+    runtime.reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
 
 
 def test_pipeline_applies_the_custom_mux_check_before_reserving(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service.targets import QubitTargets
-
     runtime, runner = _runtime(monkeypatch, "paired_lab", MuxMapping.from_groups({0: [0, 1, 2]}))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{STEPS_RUNNER}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(MuxMappingError, match="two qubits per MUX"):
-        run_steps(runtime, QubitTargets(["0"]), [])
+        run_spec_steps(runtime, RABI_SPEC)
 
-    runtime._reservation.lock_repo.try_lock.assert_not_called()
+    runtime.reservation.lock_repo.try_lock.assert_not_called()
     runner.assert_not_called()
 
 
 def test_github_sync_follows_the_backend_capability(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.common.config.loader import ConfigLoader
-    from qdash.workflow.service._internal.settings import GitHubPolicy
+    from qdash.workflow.execution.settings import GitHubPolicy
 
     monkeypatch.setattr(ConfigLoader, "load_workflow", lambda: {"github": {"enabled": True}})
 
@@ -300,7 +306,7 @@ def test_github_integration_skips_a_backend_without_a_config_repository(
     from qdash.workflow.service.github import ConfigFileType, GitHubIntegration, GitHubPushConfig
 
     monkeypatch.setattr("qdash.workflow.service.github.get_run_logger", MagicMock())
-    monkeypatch.setattr("qdash.workflow.service.github.ConfigLoader.load_workflow", dict)
+    monkeypatch.setattr("qdash.workflow.execution.settings.ConfigLoader.load_workflow", dict)
     integration = GitHubIntegration("alice", "chip-1", "20240101-001", backend_name="lab")
     push = GitHubPushConfig(enabled=True, file_types=[ConfigFileType.CALIB_NOTE])
 
@@ -309,7 +315,7 @@ def test_github_integration_skips_a_backend_without_a_config_repository(
 
 
 def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPatch) -> None:
-    from qdash.workflow.service._internal import runs
+    from qdash.workflow.service import runs
 
     seen: list[str | None] = []
 
@@ -323,7 +329,7 @@ def test_single_task_layout_comes_from_the_backend(monkeypatch: pytest.MonkeyPat
         def execute_task(self, name: str, qid: str, **_: Any) -> dict[str, Any]:
             return {}
 
-    from qdash.workflow.service._internal.settings import RuntimeSettings
+    from qdash.workflow.execution.settings import RuntimeSettings
 
     monkeypatch.setattr(runs, "CalibrationRuntime", Runtime)
     for backend_name in ("lab", "qubex"):
@@ -362,9 +368,7 @@ class _BatchTask(_StubBatchTask):
 
 def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch) -> None:
     from qdash.workflow.calibtasks import loader
-    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
-        batch_capable_tasks,
-    )
+    from qdash.workflow.execution.barriers.mux_execution import batch_capable_tasks
 
     monkeypatch.setitem(loader._published, "lab", {"Single": _StubBatchTask, "Batch": _BatchTask})
 
@@ -375,38 +379,24 @@ def test_batch_capability_is_read_from_the_task(monkeypatch: pytest.MonkeyPatch)
 def test_pipeline_resolves_targets_through_the_runtime_backend(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    from qdash.workflow.service.targets import QubitTargets
-
-    seen: list[str | None] = []
-
-    class RecordingTargets(QubitTargets):
-        @override
-        def to_qids(
-            self,
-            chip_id: str,
-            *,
-            mux_mapping: MuxMapping | None = None,
-            backend_name: str | None = None,
-        ) -> list[str]:
-            seen.append(backend_name)
-            raise RuntimeError("stop after target resolution")
-
+    resolve = MagicMock(side_effect=RuntimeError("stop after target resolution"))
+    monkeypatch.setattr(f"{SPEC_RUNNER}.resolve_target_qids", resolve)
     runtime, _ = _runtime(monkeypatch, "lab", MuxMapping.from_groups(PAIRED_LAYOUT))
     monkeypatch.setattr(f"{LIFECYCLE}.get_run_logger", MagicMock())
-    monkeypatch.setattr(f"{STEPS_RUNNER}.get_run_logger", MagicMock())
+    monkeypatch.setattr(f"{SPEC_RUNNER}.get_run_logger", MagicMock())
 
     with pytest.raises(RuntimeError, match="stop after target resolution"):
-        run_steps(runtime, RecordingTargets(["0"]), [])
+        run_spec_steps(runtime, RABI_SPEC)
 
-    assert seen == ["lab"]
+    assert resolve.call_args.kwargs["backend_name"] == "lab"
 
 
 def test_a_checkout_without_config_sync_skips_every_sync_path(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.common.config.loader import ConfigLoader
-    from qdash.workflow.service._internal import github_tasks
-    from qdash.workflow.service._internal.settings import GitHubPolicy
+    from qdash.workflow.execution.settings import GitHubPolicy
+    from qdash.workflow.service import github as github_tasks
     from qdash.workflow.service.github import ConfigFileType, GitHubIntegration, GitHubPushConfig
 
     monkeypatch.setattr(ConfigLoader, "load_workflow", lambda: {"github": {"enabled": True}})

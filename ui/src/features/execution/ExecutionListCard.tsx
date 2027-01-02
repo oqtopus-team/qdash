@@ -21,7 +21,7 @@ import { useLiveElapsedTime } from "./useLiveElapsedTime";
 
 export { recordedUserLabel as formatActorLabel } from "./ExecutionAttribution";
 
-function getStatusLabel(status: string) {
+export function getStatusLabel(status: string) {
   return status.charAt(0).toUpperCase() + status.slice(1);
 }
 

@@ -13,7 +13,6 @@ from qdash.common.mux_mapping import MuxMappingError
 from qdash.datamodel.task_call import TaskCall
 from qdash.dbmodel.execution.task_result_history import TaskResultHistoryDocument
 from qdash.repository.execution_lock import MongoExecutionLockRepository
-from qdash.workflow.service._internal.execution.steps_runner import run_steps
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import CHIP_ID as PRESET_CHIP_ID
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
     HEADERS,
@@ -29,8 +28,7 @@ if TYPE_CHECKING:
 
     from fastapi.testclient import TestClient
 
-    from qdash.datamodel.one_qubit_execution_mode import OneQubitStepExecutionMode
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 PUBLIC_TOPOLOGIES = REPO_ROOT / "config" / "domain" / "topologies"
@@ -130,8 +128,8 @@ def _fake_chip(client: TestClient, topology_id: str, *, size: int = 16) -> None:
 
 
 def _session() -> CalibrationRuntime:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
-    from qdash.workflow.service._internal.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.execution.settings import GitHubPolicy, RuntimeSettings
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
     return CalibrationRuntime(
         RuntimeSettings(
@@ -145,10 +143,13 @@ def _session() -> CalibrationRuntime:
     )
 
 
-def _step(tasks: list[TaskCall], mode: OneQubitStepExecutionMode = "parallel_by_mux") -> Any:
-    from qdash.workflow.service.steps import OneQubit
+def _run_spec(targets: dict[str, Any], step: dict[str, Any]) -> Any:
+    """Run a spec of ``step`` on ``targets`` as Workflow Core V2 runs it."""
+    from qdash.datamodel.calibration_spec import CalibrationSpec
+    from qdash.workflow.service.spec_runner import run_spec_steps
 
-    return OneQubit(step_id="check", tasks=tasks, execution_mode=mode, continue_on_failure=True)
+    spec = CalibrationSpec.model_validate({"spec_version": 4, "targets": targets, "steps": [step]})
+    return run_spec_steps(_session(), spec)
 
 
 def _results() -> dict[tuple[str, str], TaskResultHistoryDocument]:
@@ -201,7 +202,7 @@ def test_unknown_targets_are_rejected_before_the_emulator_backend_runs(
     with session.owned_execution(["4"]):
         connected = _record_fake_connects(monkeypatch)
         executed: list[Any] = []
-        runner = session._runner
+        runner = session.runner
         assert runner is not None
         for method in ("run_task", "run_task_batch"):
             original = getattr(runner, method)
@@ -234,13 +235,19 @@ def test_unknown_mux_targets_are_rejected_before_any_execution(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """MUX 0 exists in the wiring and in the legacy layout, but not in this topology."""
-    from qdash.workflow.service.targets import MuxTargets
-
     _fake_chip(test_client, SPARSE_TOPOLOGY_ID)
     connected = _record_fake_connects(monkeypatch)
 
     with pytest.raises(MuxMappingError, match="MUX 0"):
-        run_steps(_session(), MuxTargets(mux_ids=[0, 1]), [_step(QUBIT_TASKS)])
+        _run_spec(
+            {"mux_ids": [0, 1]},
+            {
+                "type": "OneQubit",
+                "step_id": "check",
+                "execution_mode": "parallel_by_mux",
+                "tasks": [{"name": call.name} for call in QUBIT_TASKS],
+            },
+        )
 
     assert connected == []
     assert lock_claims == []
@@ -268,15 +275,19 @@ def test_manual_rounds_against_the_topology_fail_before_any_hardware(
     reason: str,
 ) -> None:
     from qdash.common.manual_rounds import ManualRoundsError
-    from qdash.workflow.service.steps import OneQubit
-    from qdash.workflow.service.targets import QubitTargets
 
     _fake_chip(test_client, SPARSE_TOPOLOGY_ID)
     connected = _record_fake_connects(monkeypatch)
-    step = OneQubit(step_id="check", tasks=QUBIT_TASKS, execution_mode="manual", rounds=written)
+    step = {
+        "type": "OneQubit",
+        "step_id": "check",
+        "execution_mode": "manual",
+        "rounds": written,
+        "tasks": [{"name": call.name} for call in QUBIT_TASKS],
+    }
 
     with pytest.raises(ManualRoundsError, match=reason):
-        run_steps(_session(), QubitTargets(qids=targets), [step])
+        _run_spec({"qids": targets}, step)
 
     assert connected == []
     assert lock_claims == []
@@ -293,20 +304,19 @@ def test_manual_pair_rounds_keep_standalone_pairs_alone(
 ) -> None:
     """0-1 joins two standalone qubits: the CR scheduler never groups it, nor may a round."""
     from qdash.common.manual_rounds import ManualRoundsError
-    from qdash.workflow.service.steps import TwoQubit
-    from qdash.workflow.service.targets import QubitTargets
 
     _fake_chip(test_client, SPARSE_TOPOLOGY_ID)
     connected = _record_fake_connects(monkeypatch)
-    step = TwoQubit(
-        step_id="cr",
-        tasks=[TaskCall(name="CheckCrossResonance")],
-        execution_mode="manual",
-        rounds=[[("10", "8"), ("0", "1")]],
-    )
+    step = {
+        "type": "TwoQubit",
+        "step_id": "cr",
+        "tasks": [{"name": "CheckCrossResonance"}],
+        "execution_mode": "manual",
+        "rounds": [[["10", "8"], ["0", "1"]]],
+    }
 
     with pytest.raises(ManualRoundsError, match="0-1 uses standalone qubit 0, 1"):
-        run_steps(_session(), QubitTargets(qids=["10", "8", "0", "1"]), [step])
+        _run_spec({"qids": ["10", "8", "0", "1"]}, step)
 
     assert connected == []
     assert lock_claims == []

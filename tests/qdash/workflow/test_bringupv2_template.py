@@ -13,8 +13,9 @@ import pytest
 from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.common.config.plugins import get_tasks
+from qdash.datamodel.calibration_spec import step_calls, step_name
 from qdash.workflow.calibtasks import backend_tasks, generate_task_instances, is_mux_task
-from qdash.workflow.engine.task_parameters import normalize_task_settings, validate_task_settings
+from qdash.workflow.planning.task_parameters import normalize_task_settings, validate_task_settings
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -65,7 +66,7 @@ def test_bringupv2_configures_muxes_then_maps_between_spectroscopies(monkeypatch
 
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
 
-    assert [step.name for step in result["steps"]] == ["configure_all", "bringup"]
+    assert [step_name(step) for step in result["steps"]] == ["configure_all", "bringup"]
     assert names(result["steps"][1].tasks) == [
         "CheckResonatorSpectroscopy",
         "CheckResonatorQubitMapping",
@@ -122,7 +123,7 @@ def test_bringupv2_requires_explicit_mux_ids(monkeypatch) -> None:
 def test_bringupv2_task_settings_match_task_specs(monkeypatch) -> None:
     install_fake_session(monkeypatch, bringupv2_module, FakeSession)
     result = bringupv2_module.bringupv2(username="alice", chip_id="16Q-test", mux_ids=[0])
-    calls = result["steps"][1].calls()
+    calls = step_calls(result["steps"][1])
 
     assert set(names(calls)) <= set(get_tasks("qubex"))
     assert is_mux_task("CheckResonatorQubitMapping", "qubex")
@@ -175,9 +176,7 @@ def test_bringupv2_is_listed_as_an_experimental_template() -> None:
 
 
 def test_bringupv2_documents_experimental_shim_and_batch_limits() -> None:
-    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
-        batch_capable_tasks,
-    )
+    from qdash.workflow.execution.barriers.mux_execution import batch_capable_tasks
 
     capable = batch_capable_tasks("qubex")
     unsupported = [name for name in names(bringupv2_module.BRINGUPV2_TASKS) if not capable[name]]
@@ -202,9 +201,7 @@ def test_simultaneous_spectroscopy_preflight_rejects_the_bringupv2_tasks() -> No
     from types import SimpleNamespace
 
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.execution.one_qubit_stage_runner import (
-        OneQubitStageRunner,
-    )
+    from qdash.workflow.execution.barriers.one_qubit_strategy import OneQubitStageRunner
 
     session = SimpleNamespace(backend_name="qubex", task_parameters={})
     runner = OneQubitStageRunner(cast("Any", session))

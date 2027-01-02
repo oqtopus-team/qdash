@@ -45,6 +45,7 @@ from typing_extensions import override
 
 from qdash.plugin_sdk import (
     BatchRunner,
+    BatchSpec,
     InputParameterModel,
     PostProcessResult,
     RunParameterModel,
@@ -271,12 +272,33 @@ class OneQubitBatchRunner(BatchRunner):
         """Whether each qubit of a group runs on its own with the task's ``run``."""
         return self._measure_group is None
 
+    @property
+    @override
+    def batch_spec(self) -> BatchSpec:
+        """Up to ``max_targets_per_acquisition`` qubits on distinct hardware (never two of
+        one MUX), measured in one Qubex call with ``measure_group``, else one after another
+        in one session."""
+        return BatchSpec(
+            max_targets=self.max_targets_per_acquisition,
+            mode="session_sequential" if self.measures_each_qubit else "simultaneous",
+            target_kind="one_qubit",
+            disjoint_resources=True,
+        )
+
+    def target_label(self, backend: QubexBackend, qid: str) -> str:
+        """The Qubex label of target ``qid``: its qubit's label."""
+        return self.task.get_qubit_label(backend, qid)
+
+    def plan_groups(self, backend: QubexBackend, qids: list[str]) -> list[list[str]]:
+        """``qids`` in the groups measured together: :func:`plan_mux_slot_groups`."""
+        return plan_mux_slot_groups(backend, qids)
+
     def label_missing(self, backend: QubexBackend, qid: str, result: Any) -> str | None:
         """Why ``qid``'s group result holds nothing of it, or ``None`` when it does.
 
         The default: Qubex leaves a target whose fit failed out of a multi-target result.
         """
-        label = self.task.get_qubit_label(backend, qid)
+        label = self.target_label(backend, qid)
         return None if has_label(result, label) else f"Qubex returned no result for {label}"
 
     def save_note(self, backend: QubexBackend, r2: Mapping[str, float | None]) -> None:
@@ -519,16 +541,13 @@ class OneQubitBatchRunner(BatchRunner):
             return self._run_groups(backend, qids)
 
     def _run_groups(self, backend: QubexBackend, qids: list[str]) -> RunResult:
-        batch = QubitGroupResults(
-            labels={qid: self.task.get_qubit_label(backend, qid) for qid in qids}
-        )
+        batch = QubitGroupResults(labels={qid: self.target_label(backend, qid) for qid in qids})
         self._take_batch_inputs(backend, batch)
         self._prepared_inputs, self._input_errors, self._prepared_runs = {}, {}, {}
 
         r2: dict[str, float | None] = {}
         groups = split_acquisitions(
-            plan_mux_slot_groups(backend, list(self._batch_inputs)),
-            self.max_targets_per_acquisition,
+            self.plan_groups(backend, list(self._batch_inputs)), self.max_targets_per_acquisition
         )
         ready_groups = [self._prepare_group(backend, group, batch.errors) for group in groups]
         for ready in ready_groups:

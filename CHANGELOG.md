@@ -26,6 +26,121 @@ untouched.
 
 ### Breaking changes and upgrade requirements
 
+#### Event-driven workflow engine replaces legacy step runner
+
+- **Single workflow engine**: The event-driven workflow engine (`qdash.workflow.core`) is now the
+  sole workflow engine; the legacy step-by-step runner and `QDASH_WORKFLOW_ENGINE` selector have
+  been removed.
+- **Retired legacy schedulers and custom `Step` subclasses**: The legacy `CRScheduler`,
+  `steps_runner`, `manual_rounds` runner, and custom Python `Step` subclasses (as well as
+  runtime-only `OneQubit`/`TwoQubit` step objects and internal `qdash.workflow.service.targets`,
+  `qdash.workflow.service.tasks`, and `qdash.workflow.service.steps` modules) have been removed.
+  `CalibrationSession.run()` and `CalibrationSession.validate()` now accept only
+  `qdash.calibration` target and step definitions or version 4 spec mappings; import
+  `BRINGUP_TASKS` from `qdash.datamodel.calibration_spec`.
+- **Composable per-target filtering and explicit `Barrier()` (`spec_version: 4`)**:
+  `FilterByStatus` and `FilterByMetric` now evaluate incrementally per target via pure core
+  `ConditionGate` nodes (`qdash.workflow.core.conditions`) using current-run `OpOutcome.outputs`
+  (even when `update_calibration_parameters=False`, without falling back to `ParamStore`), rather
+  than acting as global transform barriers. Add explicit `Barrier(step_id=None)` (`barrier()` in
+  TypeScript SDK) wherever global ordering synchronization is required without resetting backend
+  sessions or propagating single-target failures. Dynamic two-qubit planners (`qubex-cr`) and
+  `GenerateCRSchedule` automatically insert a planning boundary before scheduling pairs from
+  surviving candidates. `SPEC_VERSION` is bumped to `4` (older version 1–3 specs are rejected with
+  migration guidance); obsolete `service/barriers/filters.py` has been removed, filter outcomes
+  and structured exclusion reasons are persisted once per segment in `note["filter_results"]`, and
+  the UI (`FlowExecutionPreview`, `CalibrationRunOverview`, `ExecutionDAG`, `ExecutionClient`)
+  distinguishes incremental filters, explicit barriers, planning boundaries, and hardware-mode
+  barriers.
+- **Qubex templates and target planners**: The separate `one_qubit_batch` template has been
+  folded into `one_qubit(batch=True)`. Two-qubit CR pair selection and orientation now run
+  through the `TargetPlanner` plugin contract (`qubex-cr` in `qdash-qubex`, `identity` in core),
+  with hardware exclusion and per-step `max_parallel_ops` caps (default 10) enforced by the
+  workflow `Scheduler` (`qdash.workflow.core`) over isolated Dask workers. `BringUp`,
+  `ConfigureAll`, `parallel_batch`, and `simultaneous_spectroscopy` continue to run as barrier
+  stages.
+- **Flattened workflow package layout and narrowed public surface**:
+  `qdash.workflow.service._internal` has been removed; its modules now live in
+  `qdash.workflow.planning` (`pair_planning`), `qdash.workflow.execution` (`dask_cluster`,
+  `barriers/`, `settings`, `call_types`, `failure_reports`, `memory_logging`,
+  `task_finalization`), and `qdash.workflow.service` (`spec_conversion`, `spec_runner`, `runtime`,
+  `runs`, `flows/`). `qdash.workflow.execution` has no imports from `qdash.workflow.service`, and
+  barrier workers receive their session opener explicitly through `StepRuntime.worker_session_opener`
+  rather than import-time registration. `CalibrationSpec` is now the single source of truth from
+  entry to execution (`StepSequence`, runtime `TwoQubit`, `AllMuxTargets`, `AllQubitTargets`, and
+  eager `build_steps()` have been removed; barrier steps are built on demand), and
+  `qdash.workflow.service.__init__` re-exports only the execution API (import declarative targets
+  and steps from `qdash.calibration`).
+- **Workflow package structure (`core/`, `planning/`, `execution/`)**: The workflow internals are
+  now split into a pure scheduling core (`qdash.workflow.core` with `Scheduler`,
+  `ResourceTracker`, `ParamStore`, `DependencyTracker`, and zero runtime/Prefect/Dask/DB
+  imports), a spec-lowering and target-planning layer (`qdash.workflow.planning`), and the
+  runtime execution layer (`qdash.workflow.execution`, replacing `qdash.workflow.engine` with
+  `session.py` and `batch_runner.py`). `qdash.workflow.__init__` lazily imports service symbols so
+  `import qdash.workflow.core` loads no runtime dependencies.
+- **Retired scheduler plugin interfaces and `qdash-plugin-sdk` 1.5.0**: The legacy
+  `OneQubitSchedulerPlugin`, `TwoQubitSchedulerPlugin`, `SchedulePlan`,
+  `ResourceConflictOneQubitScheduler`, `ResourceConflictTwoQubitScheduler`, `SchedulerSpec`,
+  `SchedulerKind`, and `BaseBackend.default_*_scheduler_plugin()` contracts have been removed.
+  Plugins now register target planners via `TargetPlannerSpec(name, target)` in
+  `PluginSpec.target_planners` (`qdash.plugin_sdk`; `TargetPlanner` protocol moved to
+  `qdash.plugin_sdk.target_planner`). `qdash-plugin-sdk`
+  1.5.0 also adds `BatchCapability` on backends and `BatchSpec` / `BatchMode` on `BatchRunner`,
+  allowing each backend to declare its 1Q/2Q batch limits and auto-batch modes while enforcing
+  bounds at planning, session, and execution time (including clamping explicit profiles when a
+  backend declares no `BatchCapability`).
+- **Calibration writes no longer block later tasks of a run**: Overwriting a parameter no longer
+  invalidates the results computed from its old value. An expired or explicitly invalidated input
+  still keeps a task from running. Explicit invalidation covers a write that did not succeed or was
+  never acknowledged and a stored value that cannot be read, and it extends to every result computed
+  from that value. When an input changes before the measurement starts, the task is admitted again.
+- **A result measured with an invalidated input fails and is taken back**: When an input is invalidated
+  while a task measures with it, the task ends as failed, so no filter passes its target. QDash then
+  takes back each value the task published, unless a newer one replaced it:
+  - A parameter gets the value it had before, exactly as it was stored, and later tasks use that one.
+    Its previous provenance version is current again, and the backend parameter files get back what
+    they held.
+  - A value from before that can no longer be used either, because it expired or was invalidated too,
+    does not come back: the parameter is removed from the database and from the backend parameter
+    files, and has no current provenance version. Its entries of the master calibration note are
+    removed too, such as the Qubex pulse or cross-resonance entry it belongs to; the notes of single
+    tasks stay. Calibrate it again.
+  - A parameter the database had no value for is removed from it again, and the backend parameter files
+    get back what they held, such as a value set by hand.
+
+  The files are changed only when the backend's exporter can undo a write, and the task's error names
+  one that could not be. A value someone else wrote there meanwhile stays, except
+  over a qubit of the same batch that had measured the value it already had: its stored value may be
+  written again. A setting that another
+  qubit of the same batch also published, such as the capture delay of their MUX, keeps that qubit's
+  value.
+- **Calibration notes are published once a result is accepted**: In a batched run, the entries a task
+  adds to the calibration note, such as the Qubex master note, now reach it after its batch ends and
+  before the next one starts. Those of a result measured with an invalidated input never do, whether
+  the result was accepted or rejected, nor do those of a batch that left the state of the device
+  unknown. Other rejected results and runs that do not update parameters
+  still publish theirs. An error while publishing is
+  logged and no longer fails the task. Backends opt in with
+  `qdash.plugin_sdk.DeferredCalibrationNoteCapability` (`extract_note`, `publish_note`, and the
+  optional `clear_note`), added to `qdash-plugin-sdk` 1.5.0; for one that only has `CalibrationNoteCapability.update_note`, the note is
+  still updated while the task runs. A Qubex session now starts from the master note of its execution
+  each time it connects, not from the note file the last session saved. This also overwrites a file
+  named by `note_path`. It publishes only the entries that changed since then, so a reused worker no
+  longer puts an old entry back over a newer one of another worker.
+- **Every segment must finish before the next one starts**: `run_segments()` now makes the same check
+  as `run_spec()` and stops with an error, instead of starting the next calibration or barrier
+  segment, when a segment leaves operations unfinished or a filter undecided.
+- **A failed input holds back its readers in later segments too**: By default, a task that reads what
+  a failed task of an earlier segment should have written is skipped, as within one segment, also
+  after a `GenerateCRSchedule`. It runs when the failed task has `on_failure="continue"`, when a
+  later task wrote the parameter successfully, or after a step that sets up or calibrates the
+  hardware itself, such as `ConfigureAll`.
+- **Parallel batch visibility in Prefect and QDash UI**: Inside a Prefect flow run, each executed
+  batch runs under one driver-side Prefect `@task` (`prefect_observer.BatchObserver`) so parallel
+  batch execution appears directly in the Prefect timeline without double-scheduling. Compact
+  runtime telemetry (`peak_active`, `task_runs`, `worker_ids`, `worker_pids`) is stored in
+  `ExecutionRecord.note["runtime"]` and surfaced in the QDash execution run summary.
+
 #### One public port and one override directory
 
 `QDASH_PORT` is the port browsers open in both Docker Compose (Caddy's published port) and
@@ -258,6 +373,37 @@ still import them fail to load; migrate those flows to `CalibrationSession` and 
 - `qdash.plugin_sdk.quality_warnings` is removed from `qdash-plugin-sdk`. Its
   `frequency_edge_warning` is a Qubex CW spectroscopy heuristic and now lives in the
   `qdash-qubex` plugin; a plugin that imported it defines its own edge check.
+- Plugin SDK contract 1.5.0 makes batching backend-specific and retires the V1 scheduler
+  plugin contract:
+  - The V1 scheduler plugin types are removed: `OneQubitScheduleInput`,
+    `TwoQubitScheduleInput`, `SchedulePlan`, `OneQubitSchedulerPlugin`,
+    `TwoQubitSchedulerPlugin`, `ResourceConflictOneQubitScheduler`,
+    `ResourceConflictTwoQubitScheduler`, and `BaseBackend.default_one_qubit_scheduler_plugin()`
+    and `default_two_qubit_scheduler_plugin()`. `SchedulerSpec` and `SchedulerKind` are replaced by
+    `TargetPlannerSpec(name, target)` in `PluginSpec.target_planners` (`qdash.plugin_sdk`).
+    Port a scheduler plugin to `TargetPlanner` and return it from
+    `BaseBackend.default_target_planner(kind)`. QDash itself keeps two-qubit pairs that share a
+    qubit, a MUX, or a wiring resource in separate rounds.
+  - A `BatchRunner` declares what one batch may hold with the new `batch_spec` property, a
+    `BatchSpec(max_targets, mode, target_kind, disjoint_resources)`. The default,
+    `BatchSpec()`, holds one target, so a runner that declares none is never batched with
+    other targets; declare `max_targets` above 1 to batch. A backend declares its own bounds
+    with `BatchCapability(max_one_qubit_batch, max_two_qubit_batch, auto_batch_modes)`; a
+    backend without one runs one target per call. The workflow engine no longer infers batch
+    sizes from the chip's MUX layout.
+  - A step's `batch` field keeps its values: `false` never batches, and `true` requires every
+    call to have batch execution and no input overrides. When `batch` is unset, a call is
+    batched only when the backend lists its runner's `mode` in `auto_batch_modes`, both bounds
+    exceed one, and it overrides no input. `qdash-qubex` and `qdash-qubex-emulator` list no
+    mode, so Qubex steps batch only with `batch: true`, at most 16 qubits or 8 couplings per
+    call and one qubit per MUX; its Configure, CW spectroscopy, and other runners that declare
+    no `batch_spec` now run one qubit per call.
+  - `qdash-qubex`, `qdash-qubex-emulator`, and `qdash-qm` require contract 1.5.0. The
+    experimental `qdash-qm` backend describes each qubit's controller ports from the QuAM
+    wiring through `load_wiring_ir`,
+    measures T1, Hahn echo, and power Rabi on several qubits in one simultaneous QUA program
+    (bounded by the new `max_batch_qubits` backend option, else every QuAM qubit), and batches
+    them unasked.
 
 #### Calibration run terminology
 
@@ -332,6 +478,44 @@ script rewrote `.env`, restore the backup file it printed (`.env.bak` or a times
 
 ### Deployment and runtime highlights
 
+- The execution page stays responsive for runs of thousands of tasks. Its flow graph draws one node
+  per planned call with status counts, keeps its layout, zoom, and selection while the run
+  progresses, and can center on the running calls. Select a node to page through its task results,
+  or its failed count to list only the failures. Individual tasks remain available for runs of up to
+  300 tasks.
+- `GET /executions/{execution_id}` accepts `include_tasks=false` to omit the task results, and
+  `GET /executions/{execution_id}/graph` accepts `include_qids=false` to return empty `qids` lists
+  while still reporting `skipped`, `qid_count`, and `sample_qids`. Both default to `true`.
+  `GET /task-results` accepts an exact `graph_node_id` filter to match a graph node without mixing
+  legacy tasks and planned calls. The API adds an index on the task results of a planned call at
+  startup.
+- `GET /executions/{execution_id}` also accepts `include_run_progress=false`, and
+  `GET /calibration-sessions/{calibration_session_id}/runs/{run_id}` accepts
+  `include_figures=false`, to leave out what a caller does not show. Both default to `true`.
+  `GET /calibration-sessions/{calibration_session_id}` no longer lists `figure_paths` for the steps
+  of its runs; read the run itself for them.
+- A calibration session page shows the planned workflow of each run: its segments, steps, and
+  barriers, including those not started, with per-step task counts, target-plan counts, and filter
+  candidate count changes. It covers runs launched with a calibration spec and Python workflows,
+  whose `session.run()` calls now record the spec they ran and are shown apart. An execution page
+  shows where the execution stands in its run and links to the other segments. Its flow graph can
+  switch between the recorded tasks (**Actual task dependencies**) and the run's plan
+  (**Planned workflow**), and can collapse the calls of a step into one node. Runs that recorded no
+  spec, including Python workflows run before this release, keep the list of recorded steps.
+- `GET /calibration-sessions/{calibration_session_id}/runs/{run_id}` returns this plan as
+  `workflow_overview`; it is `null` for a run that recorded no spec.
+- Each step in `run_progress` and `workflow_overview` takes its status from its own tasks and adds
+  `task_completed`, `task_running`, `task_skipped`, and `task_cancelled`. A task retried on a target
+  counts once. A step with a failed or never finished task is now `failed` even when its execution
+  completed, a step that ran no task is `skipped`, and `task_finished` includes cancelled and
+  skipped tasks. The status of the whole run is unchanged.
+- An execution page counts active tasks apart from workers. It says that batch and worker telemetry
+  is unavailable while the execution runs, and shows the recorded batches, peaks, workers, and
+  quarantined resources in **Segment Summary** once the segment has ended.
+- An execution page shows the recorded **Target Plan** of each step: the planner and its settings,
+  the selected targets, and the excluded ones grouped by reason. **Task Topology** marks the plan on
+  the chip, so excluded targets, failures, and selected targets without a result can be told apart.
+  Executions without a recorded plan show neither.
 - System admins can control which events each enabled plugin's hooks receive, such as Slack
   notifications, from **Admin** > **Plugins**: stop or mute delivery, or choose event types one by
   one or by category. Changes reach the API and the workflow workers within seconds, without a

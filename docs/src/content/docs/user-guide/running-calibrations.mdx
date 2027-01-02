@@ -75,8 +75,34 @@ input resolution and exploratory runs.
 ## Monitor a Run
 
 On **Execution**, open a run or task to inspect status, progress, parameters, and artifacts.
-For a pipeline, each step reached has its own execution, including filters and schedule
-generation. Open its calibration session to see the pipeline status and step outcomes.
+Consecutive calibration steps, inline filters, and explicit barriers share a segment that runs as
+one execution. Hardware-mode steps, schedule generation, and planning boundaries for dynamic
+two-qubit planners split into separate executions. Open
+the calibration session and select **Planned workflow** on a run to see every segment, step,
+filter, and barrier, including those not started. This also works for Python workflows and their
+schedules: a
+workflow that calls `session.run()` several times shows each call under its own label. Runs that
+recorded no calibration spec keep the list of recorded steps.
+
+Each step shows the counts and status of its own tasks. A task retried on a target counts once, with
+its latest result. A step stays **running** until its segment ends, because more targets can still
+reach it. It then shows **failed** if any of its tasks failed or never finished, even when the run
+went on, and **not reached** if it ran no task.
+
+An execution page shows its place in the run and links to the other segments. Transform executions
+show **Step outcome** instead of **Execution Flow**. For calibration executions, **Execution Flow**
+shows the recorded tasks (**Actual task dependencies**). Its lines are the recorded upstream task
+dependencies, which normally follow the same target. When the run recorded its spec, switch to
+**Planned workflow** to see the order of every step. Neither view shows which parameter values a task
+used; for that, open **Lineage** under **Parameter changes** or in a task result. The number of
+active tasks is not the number of workers: batch and worker counts appear in **Segment Summary**
+after the execution ends.
+
+When an execution records a target plan, **Target Plan** lists the targets selected for each step.
+Select a reason under **Excluded targets** to see which targets it left out. In **Task Topology**,
+**Show target plan** hatches the excluded targets on the chip and outlines the failed ones; hover
+over or select an excluded target to read why it did not run.
+
 Cancellation requests can take time to stop an uninterruptible hardware operation.
 
 **Group sessions** collects runs under their calibration objective or agent session. Expand a

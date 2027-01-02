@@ -2,25 +2,21 @@
 
 from __future__ import annotations
 
-from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, cast
 
 import pytest
 from typing_extensions import override
 
 from qdash.datamodel.task_call import OnFailure, StepCalls, TaskCall, normalize_calls
-from qdash.workflow.service._internal.execution.call_runner import run_target_calls
-from qdash.workflow.service._internal.execution.mux_execution import (
-    execute_coupling_pair_with_session,
+from qdash.workflow.execution.barriers.call_runner import run_target_calls
+from qdash.workflow.execution.barriers.mux_execution import (
     execute_mux_qubits_with_session,
     execute_single_qubit_with_session,
 )
-from qdash.workflow.service.steps import StepContext, TwoQubit
-from qdash.workflow.service.targets import QubitTargets
 
 if TYPE_CHECKING:
-    from qdash.workflow.service._internal.runtime import CalibrationRuntime
-    from qdash.workflow.service._internal.types import CallResultDict, TargetCallSummaryDict
+    from qdash.workflow.execution.call_types import CallResultDict, TargetCallSummaryDict
+    from qdash.workflow.service.runtime import CalibrationRuntime
 
 
 class FakeLogger:
@@ -219,7 +215,7 @@ def test_repeated_task_keeps_one_result_per_call_with_its_own_invocation() -> No
 def test_coupling_best_effort_continues_after_task_failure() -> None:
     session = FakeSession()
 
-    result = execute_coupling_pair_with_session(
+    result = run_target_calls(
         cast("CalibrationRuntime", session),
         "0-1",
         plan("fails", "last", continue_on_failure=True),
@@ -230,47 +226,6 @@ def test_coupling_best_effort_continues_after_task_failure() -> None:
     assert statuses(result) == [("fails", "failed"), ("last", "success")]
     assert ran_task_id(result["calls"][1]) == "last-0-1"
     assert result["status"] == "failed"
-
-
-def test_custom_two_qubit_uses_saved_schedule_after_candidate_filtering(monkeypatch: Any) -> None:
-    calls: list[dict[str, Any]] = []
-
-    def run_coupling_calibrations_parallel(**kwargs: Any) -> dict[str, Any]:
-        calls.append(kwargs)
-        return {qid: {"status": "success", "calls": []} for qid in kwargs["coupling_qids"]}
-
-    monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.parallel_tasks.run_coupling_calibrations_parallel",
-        run_coupling_calibrations_parallel,
-    )
-    spec = object()
-    session = SimpleNamespace(
-        username="alice",
-        chip_id="64Q",
-        project_id="project-1",
-        worker_spec=lambda: spec,
-        record_stage_result=lambda *args: None,
-    )
-    ctx = StepContext(
-        candidate_qids=["0", "1"], metadata={"cr_schedule": [[("0", "1"), ("4", "5")]]}
-    )
-    step = TwoQubit(
-        step_id="jazz_characterization",
-        tasks=[TaskCall(name="CheckJAZZ")],
-        continue_on_failure=True,
-    )
-
-    result = step.execute(cast("CalibrationRuntime", session), QubitTargets([]), ctx)
-
-    assert calls[0]["coupling_qids"] == ["0-1"]
-    assert calls[0]["plan"].continue_on_failure is True
-    assert calls[0]["plan"].step_id == "jazz_characterization"
-    assert calls[0]["worker"] is spec
-    latest = result.get_latest_two_qubit_result()
-    assert latest is result.get_step_result("jazz_characterization")
-    assert latest is not None
-    assert latest.successful_couplings() == ["0-1"]
-    assert "jazz_characterization" not in result.metadata
 
 
 class CancelledRun(Exception):
@@ -359,7 +314,7 @@ def test_coupling_best_effort_stops_on_cancellation_or_termination(
     session = RunEndingSession(error_type("run ended"))
 
     with pytest.raises(error_type):
-        execute_coupling_pair_with_session(
+        run_target_calls(
             cast("CalibrationRuntime", session),
             "0-1",
             plan("ends", "last", continue_on_failure=True),

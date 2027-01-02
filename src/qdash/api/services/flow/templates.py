@@ -46,7 +46,7 @@ FLOW_HELPER_READ_FAILED = "flow_helper_read_failed"
 TEMPLATES_INDEX_FILENAME = "templates.json"
 
 # The workflow service modules a user flow may import, served as read-only references in the
-# Flow Editor. Everything else in the directory (``_internal/``, the Prefect system flows) is
+# Flow Editor. Everything else in the directory (the runtime, the Prefect system flows) is
 # worker plumbing, so a new public module must be added here explicitly to be listed or read.
 PUBLIC_HELPER_FILES: frozenset[str] = frozenset(
     {
@@ -56,8 +56,6 @@ PUBLIC_HELPER_FILES: frozenset[str] = frozenset(
         "context.py",
         "github.py",
         "results.py",
-        "targets.py",
-        "tasks.py",
     }
 )
 

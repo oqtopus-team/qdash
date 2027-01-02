@@ -7,7 +7,7 @@
  */
 
 /**
- * automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
+ * automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).
  */
 export type TwoQubitStepExecutionMode = typeof TwoQubitStepExecutionMode[keyof typeof TwoQubitStepExecutionMode];
 
@@ -15,4 +15,5 @@ export type TwoQubitStepExecutionMode = typeof TwoQubitStepExecutionMode[keyof t
 export const TwoQubitStepExecutionMode = {
   automatic: 'automatic',
   manual: 'manual',
+  auto: 'auto',
 } as const;

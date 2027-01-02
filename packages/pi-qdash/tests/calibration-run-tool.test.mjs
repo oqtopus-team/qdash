@@ -29,7 +29,7 @@ const CHECK_TASKS = [
 ];
 
 const SPEC = {
-  spec_version: 3,
+  spec_version: 4,
   name: "coarse-then-coherence",
   targets: { qids: ["0", "1"] },
   steps: [
@@ -68,7 +68,7 @@ const STEPS = [
     type: "FilterByStatus",
     name: "filter_by_status",
     step_id: null,
-    kind: "transform",
+    kind: "filter",
     tasks: [],
     calls: [],
   },
@@ -86,7 +86,7 @@ const STEPS = [
     type: "FilterByMetric",
     name: "filter_by_t2_star",
     step_id: null,
-    kind: "transform",
+    kind: "filter",
     tasks: [],
     calls: [],
     reference: { step: "coherence", call_id: "ramsey_fine" },
@@ -98,7 +98,7 @@ const VALID = {
   problems: [],
   warnings: [],
   backend_name: "qubex",
-  spec_version: 3,
+  spec_version: 4,
   spec: { ...SPEC },
   targets: { qids: ["0", "1"], mux_ids: [], exclude_qids: [] },
   steps: STEPS,
@@ -180,7 +180,7 @@ test("plan validates on the resolved chip and lists the resolved steps", async (
   assert.match(text, /Targets: qubits 0, 1/);
   assert.match(text, /Valid\. 12 task calls per target/);
   assert.match(text, /1\. one_qubit_check \(OneQubit\) — 10 calls: CheckRabi_0=CheckRabi, .*\+2 more/);
-  assert.match(text, /2\. filter_by_status \(FilterByStatus\) — no tasks \(transform\)/);
+  assert.match(text, /2\. filter_by_status \(FilterByStatus\) — no tasks \(filter\)/);
   assert.match(text, /3\. coherence \(OneQubit\) — 2 calls: ramsey_coarse=CheckRamsey, ramsey_fine=CheckRamsey/);
   assert.match(text, /4\. filter_by_t2_star \(FilterByMetric\) — reads coherence\.ramsey_fine/);
   assert.doesNotMatch(text, /Warnings/);
@@ -568,7 +568,7 @@ test("catalog lists step types and tasks by type and keeps the schema in details
       },
       {
         type: "FilterByStatus",
-        kind: "transform",
+        kind: "filter",
         description: "Keep the qubits whose latest one-qubit step succeeded.",
         requires: [],
         provides: ["candidate_qids"],
@@ -579,7 +579,7 @@ test("catalog lists step types and tasks by type and keeps the schema in details
     one_qubit_execution_modes: ["parallel_by_round", "parallel_by_mux", "manual"],
     two_qubit_execution_modes: ["automatic", "manual"],
     tasks: { qubit: ["CheckRabi", "CheckT1"], coupling: ["CheckCrossResonance"] },
-    spec_version: 3,
+    spec_version: 4,
     spec_schema: { title: "CalibrationSpec" },
   };
   const calls = [];
@@ -602,11 +602,12 @@ test("catalog lists step types and tasks by type and keeps the schema in details
     text,
     /- TwoQubit \[calibration coupling tasks\]: Run the listed two-qubit tasks\. needs candidate_qids;$/m,
   );
-  assert.match(text, /Specs need spec_version: 3\./);
+  assert.match(text, /Specs need spec_version: 4\./);
   assert.match(text, /OneQubit and TwoQubit steps run exactly the tasks they list \(tasks is required\)/);
   assert.match(text, /Filters read the latest earlier OneQubit or BringUp step unless they set step/);
   assert.match(text, /every occurrence has its own call_id/);
-  assert.match(text, /- FilterByStatus \[transform\]: Keep the qubits whose latest one-qubit step succeeded\.$/m);
+  assert.match(text, /A filter decides qubit by qubit.*\{"type": "Barrier"\}/);
+  assert.match(text, /- FilterByStatus \[filter\]: Keep the qubits whose latest one-qubit step succeeded\.$/m);
   assert.match(text, /- qubit \(2\): CheckRabi, CheckT1/);
   assert.match(text, /Two-qubit execution_mode values: automatic, manual/);
   assert.match(text, /"manual" requires rounds and runs them exactly as written/);

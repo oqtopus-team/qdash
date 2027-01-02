@@ -35,7 +35,9 @@ name, Executions use their step names.
 recheck permissions, so a schedule cannot retain access its creator has lost.
 `run()` returns `CalibrationResult` after its steps finish; execution errors propagate.
 `validate()` checks definitions and dependency order without hardware or writes; unlike SDK
-validation, it does not read chip state or preflight calibration data.
+validation, it does not read chip state or preflight calibration data. Both `run()` and
+`validate()` accept only `qdash.calibration` step definitions or spec mappings; custom Python
+`Step` subclasses and runtime-only steps are refused before a run starts.
 
 `@calibration_flow(session_name="...")` installs terminal hooks and declares the automatic
 group's name. The API reads the literal before dispatch; the worker uses the same metadata for
@@ -50,7 +52,7 @@ GitHub synchronization follows the `github` workflow setting (`config/app/workfl
 `ConfigSyncCapability` provides a synced checkout (`synced_config_root()`), which is `qubex` alone among the workspace plugin backends. Credentials
 alone do not enable it. Measurement-only calls do not disable step-level pull/push.
 Internal callers needing different policy use checked context and `RuntimeSettings` through
-`service/_internal/runs.py`; workers never pull or push.
+`service/runs.py`; workers never pull or push.
 
 ### Step History
 
@@ -125,8 +127,10 @@ Preview reads saved source and chip configuration without imports, writes, reser
 hardware access. Bounded static inspection returns no partial plan when source is unresolved.
 Manual rounds expose validation issues; automatic groups form at runtime. Runtime revalidates.
 Each parallel step starts `min(tasks, QDASH_MAX_PARALLEL_WORKERS)` Dask workers (default 16),
-sized in `_internal/execution/dask_runner.py`. The runners in `_internal/execution/parallel_tasks.py` submit one task
-per MUX group, qubit, or coupling pair; an isolated batch is one task on one worker. External Prefect limits can reduce actual concurrency.
+sized in `execution/dask_cluster.py` and `execution/dask_executor.py`. The workflow
+scheduler dispatches ready batches across isolated workers through `execution/session.py`, while
+`BringUp` and hardware-mode barrier steps (`parallel_batch`, `simultaneous_spectroscopy`) use
+`execution/barriers/parallel_tasks.py`. External Prefect limits can reduce actual concurrency.
 
 ## Manage Schedules
 
@@ -151,7 +155,8 @@ API flow persistence, dispatch, scheduling, and Prefect registration live in
 `src/qdash/api/services/flow/`, `src/qdash/api/services/flow_schedule_service.py`, and
 `src/qdash/api/adapters/prefect/`. Worker registration, `CalibrationSession`, and runtime policy
 live in `src/qdash/workflow/register_system_flows.py`,
-`src/qdash/workflow/service/calibration_session.py`, and `src/qdash/workflow/service/_internal/`.
+`src/qdash/workflow/service/calibration_session.py`, and `src/qdash/workflow/service/`
+(`spec_conversion.py`, `spec_runner.py`, `runtime.py`, `runs.py`, `flows/`).
 
 Run `mise exec -- ./scripts/ci.sh test-api` for persistence or dispatch changes and `mise exec -- ./scripts/ci.sh test-workflow` for runtime
 changes; run both when a change crosses that boundary.

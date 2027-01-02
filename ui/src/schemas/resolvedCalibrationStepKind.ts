@@ -7,12 +7,14 @@
  */
 
 /**
- * "calibration" runs hardware; "transform" only filters.
+ * "calibration" runs hardware; "filter" decides which qubits go on, each on its own; "barrier" makes every target wait; "transform" plans the targets of later steps.
  */
 export type ResolvedCalibrationStepKind = typeof ResolvedCalibrationStepKind[keyof typeof ResolvedCalibrationStepKind];
 
 
 export const ResolvedCalibrationStepKind = {
   calibration: 'calibration',
+  filter: 'filter',
   transform: 'transform',
+  barrier: 'barrier',
 } as const;

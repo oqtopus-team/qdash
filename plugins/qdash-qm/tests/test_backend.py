@@ -41,7 +41,7 @@ def test_backend_passes_the_registry_contract():
     assert registry.validate_backend_target("qm", QMBackend) is QMBackend
     # The backend inherits its plugin's contract version instead of repeating it.
     assert QMBackend.sdk_api_version is None
-    assert PLUGIN.sdk_api_version == REQUIRED_SDK_API_VERSION == "1.3.0"
+    assert PLUGIN.sdk_api_version == REQUIRED_SDK_API_VERSION == "1.5.0"
     assert is_sdk_api_compatible(REQUIRED_SDK_API_VERSION, current=PLUGIN_SDK_API_VERSION)
 
 
@@ -78,12 +78,11 @@ TEMPLATE_QDASH_PACKAGES = ("qdash.calibration", "qdash.workflow")
 QM_IMPORTERS = {
     "backend/runtime.py",
     "tasks/qua_compat.py",
-    "tasks/one_qubit_coarse/check_t1.py",
+    # T1, Hahn echo and power Rabi build their programs through the shared sweep.
+    "tasks/sweep.py",
     "tasks/one_qubit_coarse/check_resonator_spectroscopy.py",
     "tasks/one_qubit_coarse/check_qubit_spectroscopy.py",
-    "tasks/one_qubit_coarse/check_rabi.py",
     "tasks/one_qubit_coarse/check_ramsey.py",
-    "tasks/one_qubit_coarse/check_t2_echo.py",
     "tasks/measurement/readout_classification.py",
 }
 

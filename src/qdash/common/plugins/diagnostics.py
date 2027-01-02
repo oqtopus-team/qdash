@@ -59,10 +59,9 @@ from qdash.common.plugins.registry import (
 from qdash.common.work_pools import DEFAULT_WORK_POOL
 from qdash.plugin_sdk import (
     PLUGIN_SDK_API_VERSION,
+    IdentityTargetPlanner,
     PluginCompatibilityError,
     PluginSpec,
-    ResourceConflictOneQubitScheduler,
-    ResourceConflictTwoQubitScheduler,
 )
 from qdash.plugin_sdk.compatibility import check_sdk_api_compatibility, parse_semver
 
@@ -82,9 +81,7 @@ __all__ = [
     "format_plugin_list",
 ]
 
-_BUILTIN_SCHEDULERS: Final = frozenset(
-    {ResourceConflictOneQubitScheduler.name, ResourceConflictTwoQubitScheduler.name}
-)
+_BUILTIN_PLANNERS: Final = frozenset({IdentityTargetPlanner.name})
 
 Severity = Literal["error", "warning"]
 
@@ -140,6 +137,7 @@ class PluginSummary:
     compatibility_status: CompatibilityStatus = "compatible"
     backends: tuple[str, ...] = ()
     tasks: tuple[str, ...] = ()
+    # The target planners, under the report key the API and the UI read.
     schedulers: tuple[str, ...] = ()
     hooks: tuple[str, ...] = ()
     before_hooks: tuple[str, ...] = ()
@@ -238,7 +236,7 @@ def _summarize_plugin(
         status="enabled" if enabled else "disabled",
         backends=tuple(backend.name for backend in spec.backends),
         tasks=tuple(tasks.backend for tasks in spec.tasks),
-        schedulers=tuple(scheduler.name for scheduler in spec.schedulers),
+        schedulers=tuple(planner.name for planner in spec.target_planners),
         hooks=tuple(hook.name for hook in spec.hooks),
         before_hooks=tuple(hook.name for hook in spec.before_hooks),
         routes=tuple(route.name for route in spec.routes),
@@ -463,7 +461,7 @@ def _check_consistency(
     """
     backends: defaultdict[str, list[str]] = defaultdict(list)
     manifests: defaultdict[str, list[str]] = defaultdict(list)
-    schedulers: defaultdict[str, list[str]] = defaultdict(list)
+    planners: defaultdict[str, list[str]] = defaultdict(list)
     for spec in specs:
         origin = f"{PLUGIN_ENTRY_POINT_GROUP} plugin {spec.id!r}"
         if spec.id in RESERVED_PLUGIN_IDS:
@@ -476,10 +474,10 @@ def _check_consistency(
             backends[backend.name].append(origin)
             if backend.manifest is not None:
                 manifests[backend.name].append(origin)
-        for scheduler in spec.schedulers:
-            schedulers[scheduler.name].append(origin)
-    for name in _BUILTIN_SCHEDULERS & schedulers.keys():
-        schedulers[name].insert(0, "built-in scheduler")
+        for planner in spec.target_planners:
+            planners[planner.name].append(origin)
+    for name in _BUILTIN_PLANNERS & planners.keys():
+        planners[name].insert(0, "built-in target planner")
     requested = configured_default or config.default_backend
     if (
         config.load_error is None
@@ -498,7 +496,7 @@ def _check_consistency(
         )
     _report_duplicates(issues, "duplicate_backend", "Backend", backends)
     _report_duplicates(issues, "duplicate_manifest", "Backend manifest", manifests)
-    _report_duplicates(issues, "duplicate_scheduler", "Scheduler plugin", schedulers)
+    _report_duplicates(issues, "duplicate_scheduler", "Target planner", planners)
 
     for name, definition in definitions.items():
         if definition.adapter is None and name not in backends:
@@ -689,8 +687,8 @@ def _module_refs(
             if tasks.catalog is not None:
                 refs.append(_ModuleRef(tasks.catalog, f"{source} catalog", "reference"))
         refs.extend(
-            _ModuleRef(scheduler.target, f"{origin} scheduler {scheduler.name!r}", "reference")
-            for scheduler in spec.schedulers
+            _ModuleRef(planner.target, f"{origin} target planner {planner.name!r}", "reference")
+            for planner in spec.target_planners
         )
         if spec.config_schema is not None:
             refs.append(_ModuleRef(spec.config_schema, f"{origin} config schema", "reference"))

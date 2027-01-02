@@ -1,6 +1,7 @@
-import type { Task } from "@/schemas";
+import type { ExecutionGraphNode, Task, TaskResultListItem } from "@/schemas";
+import type { ChipTaskRow } from "@/lib/utils/chipTaskRow";
 
-export type TaskGroups = Record<string, Task[]>;
+export type TaskGroups = Record<string, ChipTaskRow[]>;
 
 export interface GroupedExecutionTasks {
   oneQubit: TaskGroups;
@@ -21,26 +22,35 @@ function compareQid(first: string, second: string): number {
   return first.localeCompare(second);
 }
 
+/** A task result list item as the row the canvas, the inspector and the detail modal read. */
+export function taskRowOf(item: TaskResultListItem): ChipTaskRow {
+  // The count marks the row as a summary, whose files and parameters are loaded by task ID.
+  return { ...item, name: item.task_name, figure_count: item.figure_count ?? 0 };
+}
+
+/**
+ * The ID of the entity the topology draws for a recorded target: the qubit, or the normalized
+ * `low-high` ID of a coupling whichever direction it ran in. Null when it names neither.
+ */
+export function topologyEntityId(target: string, mode: TopologyMode): string | null {
+  const directed = directedTarget(target, mode);
+  return mode === "2q" && directed ? directed.split("-").sort(compareQid).join("-") : directed;
+}
+
 /**
  * Groups execution tasks by the entity the topology grid draws: a qubit for
  * one-qubit tasks, a normalized `low-high` id for coupling tasks. Task order
  * inside a group is the execution order the API returns.
  */
-export function groupTasksByEntity(tasks: Task[]): GroupedExecutionTasks {
+export function groupTasksByEntity(tasks: ChipTaskRow[]): GroupedExecutionTasks {
   const oneQubit: TaskGroups = {};
   const coupling: TaskGroups = {};
 
   for (const task of tasks) {
     if (!task.qid) continue;
-    if (task.qid.includes("-")) {
-      const [first, second] = task.qid.split("-");
-      if (!first || !second) continue;
-      const couplingId = [normalizeQid(first), normalizeQid(second)].sort(compareQid).join("-");
-      (coupling[couplingId] ??= []).push(task);
-    } else {
-      const qid = normalizeQid(task.qid);
-      (oneQubit[qid] ??= []).push(task);
-    }
+    const isCoupling = task.qid.includes("-");
+    const entityId = topologyEntityId(task.qid, isCoupling ? "2q" : "1q");
+    if (entityId) ((isCoupling ? coupling : oneQubit)[entityId] ??= []).push(task);
   }
 
   return { oneQubit, coupling };
@@ -133,6 +143,21 @@ function describeOccurrences(identities: OccurrenceIdentity[]): void {
   });
 }
 
+/** Sets the detail of every occurrence, compared with the others of its task name. */
+function describeByName(identities: Iterable<OccurrenceIdentity>): void {
+  const identitiesByName = new Map<string, OccurrenceIdentity[]>();
+  for (const identity of identities) {
+    const group = identitiesByName.get(identity.name);
+    if (group) group.push(identity);
+    else identitiesByName.set(identity.name, [identity]);
+  }
+  for (const group of identitiesByName.values()) describeOccurrences(group);
+}
+
+function occurrenceOption({ key, name, detail }: OccurrenceIdentity): TaskOccurrenceOption {
+  return { key, label: detail ? `${name} (${detail})` : name };
+}
+
 interface CollectedOccurrences {
   keyByTask: Map<Task, string>;
   /** Occurrences in first-seen workflow order, keyed by occurrence key. */
@@ -169,15 +194,45 @@ function collectOccurrences(
     }
   }
 
-  const identitiesByName = new Map<string, OccurrenceIdentity[]>();
-  for (const identity of identities.values()) {
-    const group = identitiesByName.get(identity.name);
-    if (group) group.push(identity);
-    else identitiesByName.set(identity.name, [identity]);
-  }
-  for (const group of identitiesByName.values()) describeOccurrences(group);
-
+  describeByName(identities.values());
   return { keyByTask, identities };
+}
+
+/**
+ * The graph nodes that ran on the targets of one topology mode, in workflow order, each labeled
+ * so that nodes of one task name read distinctly. Only a node's sampled targets are looked at.
+ */
+export function nodeOccurrenceOptions(
+  nodes: readonly ExecutionGraphNode[],
+  mode: TopologyMode,
+): TaskOccurrenceOption[] {
+  const identities = nodes
+    .filter((node) => node.sample_qids?.some((qid) => directedTarget(qid, mode) !== null))
+    .map((node): OccurrenceIdentity => ({
+      key: node.node_id,
+      name: node.task_name,
+      stepId: node.step_id ?? null,
+      callId: node.call_id ?? null,
+      occurrenceIndex: 1,
+      detail: "",
+    }));
+  describeByName(identities);
+  return identities.map(occurrenceOption);
+}
+
+/**
+ * The IDs an entity's tasks may be recorded under: those of its known `tasks`, and for a coupling
+ * the opposite direction of each, which another task may have run.
+ */
+export function entityQids(tasks: readonly ChipTaskRow[]): string[] {
+  const qids = new Set<string>();
+  for (const { qid } of tasks) {
+    if (!qid) continue;
+    qids.add(qid);
+    const [first, second] = qid.split("-");
+    if (first && second) qids.add(`${second}-${first}`);
+  }
+  return [...qids].sort();
 }
 
 /**
@@ -189,11 +244,7 @@ export function buildTaskOccurrences(tasks: Task[], mode: TopologyMode): TaskOcc
   const { keyByTask, identities } = collectOccurrences(tasks, (task) =>
     task.qid ? directedTarget(task.qid, mode) : null,
   );
-  const options = Array.from(identities.values(), ({ key, name, detail }) => ({
-    key,
-    label: detail ? `${name} (${detail})` : name,
-  }));
-  return { options, keyByTask };
+  return { options: Array.from(identities.values(), occurrenceOption), keyByTask };
 }
 
 /**
@@ -231,18 +282,4 @@ export function filterTaskGroupsByOccurrence(
     if (matched.length > 0) filtered[entityId] = matched;
   }
   return filtered;
-}
-
-/**
- * Position of the run of the selected occurrence among an entity's tasks, used as
- * the detail modal's initial selection. Falls back to the first task when absent.
- */
-export function resolveInitialTaskIndex(
-  tasks: Task[],
-  keyByTask: ReadonlyMap<Task, string>,
-  occurrenceKey: string,
-): number {
-  if (!occurrenceKey) return 0;
-  const index = tasks.findIndex((task) => keyByTask.get(task) === occurrenceKey);
-  return index >= 0 ? index : 0;
 }

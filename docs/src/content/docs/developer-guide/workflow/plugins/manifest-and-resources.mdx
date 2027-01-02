@@ -16,7 +16,7 @@ publish it through a single `qdash.plugins` entry point named after the spec's `
 `qdash.plugins` is the only entry point group QDash reads.
 
 ```python title="my_lab/plugin.py"
-from qdash.plugin_sdk import BackendSpec, PluginSpec, SchedulerSpec
+from qdash.plugin_sdk import BackendSpec, PluginSpec, TargetPlannerSpec
 
 from my_lab.manifest import MANIFEST
 
@@ -33,7 +33,9 @@ PLUGIN = PluginSpec(
             task_modules=("my_lab.tasks",),
         ),
     ),
-    schedulers=(SchedulerSpec(name="my-lab-1q", target="my_lab.scheduling:MyScheduler"),),
+    target_planners=(
+        TargetPlannerSpec(name="my-lab-cr", target="my_lab.scheduling:MyTargetPlanner"),
+    ),
 )
 ```
 
@@ -50,7 +52,7 @@ skipped with one logged warning, and the other plugins stay available.
 | --- | --- | --- |
 | `BackendSpec` | `backends` | A backend: `name`, the `adapter` the worker builds it from, an optional `manifest`, its own `task_modules`, and an optional `task_catalog`. The adapter also receives `mux_mapping=` and `plugin_config=` when it declares them |
 | `TaskSpec` | `tasks` | `modules` that add tasks to the `backend` of another plugin or of `plugins.yaml`, and an optional `catalog` |
-| `SchedulerSpec` | `schedulers` | A scheduler: its `name` and the `target` class, factory, or instance |
+| `TargetPlannerSpec` | `target_planners` | A `TargetPlanner`: its `name` and the `target` class, factory, or instance |
 | `HookSpec`, `BeforeHookSpec`, `ExporterSpec` | `hooks`, `before_hooks`, `exporters` | Lifecycle subscribers and gates; see [Hooks, Routes, and Agent Tools](/developer-guide/workflow/plugins/extensions/) |
 | `ApiRouteSpec`, `AgentToolSpec` | `routes`, `agent_tools` | API routes and agent tools; see [Hooks, Routes, and Agent Tools](/developer-guide/workflow/plugins/extensions/) |
 | `KnowledgeSpec` | `knowledge` | Task knowledge shipped as data; see [Ship task knowledge](#ship-task-knowledge) |
@@ -58,10 +60,10 @@ skipped with one logged warning, and the other plugins stay available.
 `config_schema` on the `PluginSpec` is an optional `<module>:<attribute>` reference to a Pydantic
 model, dataclass, or callable that the plugin's `plugins.yaml` `config` is validated into.
 
-A name can have only one plugin: a backend, manifest, or scheduler that two plugins claim fails,
-and a plugin cannot claim a built-in scheduler. A `plugins.yaml` `adapter` and the in-process
-`register_backend()`, `register_backend_manifest()`, `register_scheduler_plugin()`, and
-`register_plugin()` replace a plugin's spec.
+A name can have only one plugin: a backend, manifest, or target planner that two plugins claim
+fails, and a plugin cannot claim the built-in `identity` planner. A `plugins.yaml` `adapter` and
+the in-process `register_backend()`, `register_backend_manifest()`, `register_target_planner()`,
+and `register_plugin()` replace a plugin's spec.
 
 ## Task loading and precedence
 
@@ -197,7 +199,7 @@ it checks each enabled, installed plugin's `config` against the plugin's `config
 QDash never loads the entry point of a disabled plugin; `list` and `doctor` still report it.
 The API and the workflow workers read `plugins.yaml` once per process, and
 `POST /api/admin/config/reload` does not apply it, so restart both after changing it. A
-hook, before-hook, exporter, scheduler, agent tool, or route factory whose constructor takes a
+hook, before-hook, exporter, target planner, agent tool, or route factory whose constructor takes a
 `config` parameter receives the plugin's `config`, validated into `config_schema` when the plugin
 declares one; `${NAME}` in a value reads an environment variable. A backend adapter receives the
 same value as its `plugin_config` keyword argument. A config the schema rejects fails only the

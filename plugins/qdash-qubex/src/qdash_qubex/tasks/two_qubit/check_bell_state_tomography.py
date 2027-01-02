@@ -1,3 +1,4 @@
+from functools import cached_property
 from typing import Any, ClassVar
 
 import plotly.graph_objects as go
@@ -19,6 +20,7 @@ from qdash.plugin_sdk import (
 )
 from qdash_qubex import params
 from qdash_qubex.backend import QubexBackend
+from qdash_qubex.tasks._multiplexed.two_qubit import TwoQubitBatchRunner
 from qdash_qubex.tasks.base import (
     QubexTask,
     readout_duration_run_parameter,
@@ -210,6 +212,12 @@ class CheckBellStateTomography(QubexTask):
         return self.accept(
             outputs={"bell_state_fidelity": result["fidelity"]}, figures=[result["figure"]]
         )
+
+    @cached_property
+    @override
+    def batch_runner(self) -> TwoQubitBatchRunner:
+        """Runs a batch of couplings in one session, saving the note once at its end."""
+        return TwoQubitBatchRunner(self)
 
     @override
     def run(self, backend: QubexBackend, qid: str) -> RunResult:

@@ -10,6 +10,8 @@ import type { FilterByMetricStepStep } from './filterByMetricStepStep';
 
 /**
  * Keep only the qubits whose metric from the referenced step or call meets the threshold.
+ *
+ * Decided qubit by qubit, as FilterByStatus is, on what this run measured.
  */
 export interface FilterByMetricStep {
   /** step_id of an earlier OneQubit or BringUp step to read. Omitted: the latest OneQubit or BringUp step before this filter. */

@@ -3246,7 +3246,7 @@
           "execution"
         ],
         "summary": "Get an execution by its ID",
-        "description": "Return the execution detail by its ID.\n\nParameters\n----------\nexecution_id : str\n    ID of the execution to fetch\nctx : ProjectContext\n    Project context with user and project information\nexecution_service : ExecutionService\n    Service for execution operations\n\nReturns\n-------\nExecutionResponseDetail\n    Detailed execution information",
+        "description": "Return the execution detail by its ID.\n\nParameters\n----------\nexecution_id : str\n    ID of the execution to fetch\nctx : ProjectContext\n    Project context with user and project information\nexecution_service : ExecutionService\n    Service for execution operations\ninclude_tasks : bool\n    Whether to read and return the execution's task results\ninclude_run_progress : bool\n    Whether to read and return the progress of the execution's run\n\nReturns\n-------\nExecutionResponseDetail\n    Detailed execution information",
         "operationId": "getExecution",
         "security": [
           {
@@ -3262,6 +3262,30 @@
               "type": "string",
               "title": "Execution Id"
             }
+          },
+          {
+            "name": "include_tasks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.",
+              "default": true,
+              "title": "Include Tasks"
+            },
+            "description": "Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged."
+          },
+          {
+            "name": "include_run_progress",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null.",
+              "default": true,
+              "title": "Include Run Progress"
+            },
+            "description": "Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null."
           },
           {
             "name": "X-Project-Id",
@@ -3287,6 +3311,104 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/ExecutionResponseDetail"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "Validation Error",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/executions/{execution_id}/graph": {
+      "get": {
+        "tags": [
+          "execution"
+        ],
+        "summary": "Get an execution's tasks aggregated by planned call",
+        "description": "Return the execution's tasks as one node per planned call, with their status counts.\n\nThe graph's size follows the plan rather than the number of targets, so a run on\n1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias\nof the execution it created.",
+        "operationId": "getExecutionGraph",
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "execution_id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "title": "Execution Id"
+            }
+          },
+          {
+            "name": "include_qids",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.",
+              "default": true,
+              "title": "Include Qids"
+            },
+            "description": "Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set."
+          },
+          {
+            "name": "include_tasks",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include lightweight per-task entries for per-target matrix rendering in the DAG.",
+              "default": false,
+              "title": "Include Tasks"
+            },
+            "description": "Include lightweight per-task entries for per-target matrix rendering in the DAG."
+          },
+          {
+            "name": "X-Project-Id",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "X-Project-Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Successful Response",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExecutionGraphResponse"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No execution with this ID",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Detail"
                 }
               }
             }
@@ -6736,6 +6858,18 @@
               "type": "string",
               "title": "Run Id"
             }
+          },
+          {
+            "name": "include_figures",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "boolean",
+              "description": "Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty.",
+              "default": true,
+              "title": "Include Figures"
+            },
+            "description": "Include the figure paths of every step's tasks in run_progress. When false, they are not read and each step's figure_paths is empty."
           },
           {
             "name": "X-Project-Id",
@@ -10961,7 +11095,7 @@
           "task-result"
         ],
         "summary": "List task results",
-        "description": "List task results for cross-task investigation.\n\n``step_id`` and ``call_id`` return the results of one planned call, so two\ncalls of the same task in one step can be read separately.",
+        "description": "List task results for cross-task investigation.\n\n``step_id`` and ``call_id`` return the results of one planned call, so two\ncalls of the same task in one step can be read separately. ``graph_node_id``\nreturns exactly the results one node of the execution's graph stands for.",
         "operationId": "listTaskResults",
         "security": [
           {
@@ -11168,6 +11302,24 @@
               "title": "Call Id"
             },
             "description": "Planned call id filter (invocation.call_id)"
+          },
+          {
+            "name": "graph_node_id",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Execution graph node filter: the ``node_id`` of a node of GET /executions/{execution_id}/graph. Selects exactly the results that node counts, which step_id, call_id and task_name cannot when some of them are absent",
+              "title": "Graph Node Id"
+            },
+            "description": "Execution graph node filter: the ``node_id`` of a node of GET /executions/{execution_id}/graph. Selects exactly the results that node counts, which step_id, call_id and task_name cannot when some of them are absent"
           },
           {
             "name": "skip",
@@ -28728,6 +28880,49 @@
         "title": "ArtifactPreviewResponse",
         "description": "Tabular preview of a NetCDF calibration artifact."
       },
+      "BackendChangeSummary": {
+        "properties": {
+          "backend": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Backend",
+            "description": "The run's backend"
+          },
+          "configuration_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Configuration Mode",
+            "description": "The layout a ConfigureAll step selects, such as ge-ef-cr"
+          },
+          "execution_mode": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Mode",
+            "description": "The execution mode of a step that batches the hardware itself"
+          }
+        },
+        "type": "object",
+        "title": "BackendChangeSummary",
+        "description": "How a hardware-mode barrier sets up or takes over the hardware, from the spec."
+      },
       "BackendConfigResponse": {
         "properties": {
           "default_backend": {
@@ -31011,6 +31206,17 @@
             "format": "date-time",
             "title": "Observed At",
             "description": "When this read decided flow_status"
+          },
+          "workflow_overview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WorkflowRunOverview"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The run's planned segments, steps, and barriers from the spec it was launched with or, for a Python flow, those its session.run() calls recorded, each with its execution once started; null for a run that recorded no spec and for one recorded before segments, for which run_progress lists the steps"
           }
         },
         "type": "object",
@@ -31658,7 +31864,9 @@
             "type": "string",
             "enum": [
               "calibration",
-              "transform"
+              "filter",
+              "transform",
+              "barrier"
             ],
             "title": "Kind"
           },
@@ -33469,7 +33677,7 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 3,
+              "spec_version": 4,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
@@ -36811,7 +37019,7 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 3,
+              "spec_version": 4,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
@@ -37672,6 +37880,301 @@
         "title": "ExecutionDiagnosisBundleResponse",
         "description": "One diagnosis with the evidence its Agent turn worked from, for post-analysis.\n\nSelf-contained: the diagnosis's settings (model, evaluation model, thinking, provenance),\nits duration, usage, flags, report, and cited tasks, plus the triage context the Agent\nwas given and the ordered trace of its tool calls."
       },
+      "ExecutionGraphEdge": {
+        "properties": {
+          "source": {
+            "type": "string",
+            "title": "Source"
+          },
+          "target": {
+            "type": "string",
+            "title": "Target"
+          },
+          "count": {
+            "type": "integer",
+            "title": "Count",
+            "default": 1
+          }
+        },
+        "type": "object",
+        "required": [
+          "source",
+          "target"
+        ],
+        "title": "ExecutionGraphEdge",
+        "description": "``count`` tasks of node ``target`` record a task of node ``source`` as their upstream.\n\n``upstream_id`` is the task recorded as the one before, normally on the same target. It does\nnot say which parameter values a task used."
+      },
+      "ExecutionGraphNode": {
+        "properties": {
+          "node_id": {
+            "type": "string",
+            "title": "Node Id",
+            "description": "Stable identifier of the node within the execution, distinct for every planned call and task name; read the names from the other fields."
+          },
+          "label": {
+            "type": "string",
+            "title": "Label"
+          },
+          "task_name": {
+            "type": "string",
+            "title": "Task Name"
+          },
+          "call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Id"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "total": {
+            "type": "integer",
+            "title": "Total"
+          },
+          "completed": {
+            "type": "integer",
+            "title": "Completed"
+          },
+          "running": {
+            "type": "integer",
+            "title": "Running"
+          },
+          "scheduled": {
+            "type": "integer",
+            "title": "Scheduled"
+          },
+          "failed": {
+            "type": "integer",
+            "title": "Failed"
+          },
+          "cancelled": {
+            "type": "integer",
+            "title": "Cancelled"
+          },
+          "skipped": {
+            "type": "integer",
+            "title": "Skipped",
+            "default": 0
+          },
+          "warning_count": {
+            "type": "integer",
+            "title": "Warning Count",
+            "description": "Warnings reported across the node's tasks."
+          },
+          "qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Qids",
+            "description": "Distinct targets of the node's tasks, sorted; empty when include_qids is false"
+          },
+          "qid_count": {
+            "type": "integer",
+            "title": "Qid Count",
+            "description": "Number of distinct targets.",
+            "default": 0
+          },
+          "sample_qids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sample Qids",
+            "description": "Up to 8 of the distinct targets, the first ones in sorted order."
+          },
+          "sample_task_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sample Task Ids",
+            "description": "Up to 20 task IDs, failed and running tasks first, to open a result."
+          },
+          "start_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Start At"
+          },
+          "end_at": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "date-time"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "End At"
+          },
+          "elapsed_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "duration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "node_id",
+          "label",
+          "task_name",
+          "status",
+          "total",
+          "completed",
+          "running",
+          "scheduled",
+          "failed",
+          "cancelled",
+          "warning_count",
+          "qids",
+          "sample_task_ids"
+        ],
+        "title": "ExecutionGraphNode",
+        "description": "One planned call of an execution, aggregating the tasks it ran on every target.\n\nTasks with the same ``step_id`` and ``call_id`` form one node; results recorded before\ntask calls existed form one node per task name. ``status`` is the most significant\nstatus among the tasks: running, failed, scheduled, cancelled, completed, then pending.\n``end_at`` and ``elapsed_time`` stay empty while any task is still open."
+      },
+      "ExecutionGraphResponse": {
+        "properties": {
+          "execution_id": {
+            "type": "string",
+            "title": "Execution Id"
+          },
+          "total_tasks": {
+            "type": "integer",
+            "title": "Total Tasks"
+          },
+          "aggregated": {
+            "type": "boolean",
+            "title": "Aggregated"
+          },
+          "nodes": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionGraphNode"
+            },
+            "type": "array",
+            "title": "Nodes"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionGraphEdge"
+            },
+            "type": "array",
+            "title": "Edges"
+          },
+          "tasks": {
+            "items": {
+              "$ref": "#/components/schemas/ExecutionGraphTask"
+            },
+            "type": "array",
+            "title": "Tasks",
+            "description": "Lightweight per-task entries when include_tasks is true; empty otherwise."
+          }
+        },
+        "type": "object",
+        "required": [
+          "execution_id",
+          "total_tasks",
+          "aggregated",
+          "nodes",
+          "edges"
+        ],
+        "title": "ExecutionGraphResponse",
+        "description": "An execution's tasks aggregated into one node per planned call.\n\nThe size of the graph follows the plan, not the number of targets: 1,024 qubits running\nfour calls give four nodes. ``aggregated`` is true when a node stands for several tasks."
+      },
+      "ExecutionGraphTask": {
+        "properties": {
+          "task_id": {
+            "type": "string",
+            "title": "Task Id"
+          },
+          "node_id": {
+            "type": "string",
+            "title": "Node Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "qid": {
+            "type": "string",
+            "title": "Qid",
+            "default": ""
+          },
+          "status": {
+            "type": "string",
+            "title": "Status"
+          },
+          "upstream_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Upstream Id"
+          },
+          "warning_count": {
+            "type": "integer",
+            "title": "Warning Count",
+            "default": 0
+          },
+          "elapsed_time": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "duration"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Elapsed Time"
+          }
+        },
+        "type": "object",
+        "required": [
+          "task_id",
+          "node_id",
+          "name",
+          "status"
+        ],
+        "title": "ExecutionGraphTask",
+        "description": "Lightweight per-task entry for per-target matrix rendering in the DAG."
+      },
       "ExecutionGroupItem": {
         "properties": {
           "kind": {
@@ -38000,6 +38503,31 @@
             ],
             "title": "Execution Mode"
           },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler",
+            "description": "Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs"
+          },
+          "boundary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "planning"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boundary",
+            "description": "Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows"
+          },
           "schedule": {
             "type": "string",
             "enum": [
@@ -38142,7 +38670,8 @@
               "$ref": "#/components/schemas/Task"
             },
             "type": "array",
-            "title": "Task"
+            "title": "Task",
+            "description": "Tasks of the execution, oldest first; empty when include_tasks is false"
           },
           "note": {
             "additionalProperties": true,
@@ -39326,6 +39855,45 @@
         ],
         "title": "FileTreeNode",
         "description": "File tree node model."
+      },
+      "FilterResultSummary": {
+        "properties": {
+          "input_count": {
+            "type": "integer",
+            "title": "Input Count"
+          },
+          "eligible_count": {
+            "type": "integer",
+            "title": "Eligible Count",
+            "description": "Qubits that passed and went on"
+          },
+          "excluded_count": {
+            "type": "integer",
+            "title": "Excluded Count"
+          },
+          "pending_count": {
+            "type": "integer",
+            "title": "Pending Count",
+            "description": "Qubits never decided on: the run ended first"
+          },
+          "excluded": {
+            "items": {
+              "$ref": "#/components/schemas/ExcludedTarget"
+            },
+            "type": "array",
+            "title": "Excluded",
+            "description": "Excluded qubits with their reasons: every one in run_progress, the first 8 in a workflow overview"
+          }
+        },
+        "type": "object",
+        "required": [
+          "input_count",
+          "eligible_count",
+          "excluded_count",
+          "pending_count"
+        ],
+        "title": "FilterResultSummary",
+        "description": "How many qubits a filter decided on, and why it excluded the ones it did."
       },
       "FlowExecutionPlanResponse": {
         "properties": {
@@ -50648,10 +51216,12 @@
             "type": "string",
             "enum": [
               "calibration",
-              "transform"
+              "filter",
+              "transform",
+              "barrier"
             ],
             "title": "Kind",
-            "description": "\"calibration\" runs hardware; \"transform\" only filters."
+            "description": "\"calibration\" runs hardware; \"filter\" decides which qubits go on, each on its own; \"barrier\" makes every target wait; \"transform\" plans the targets of later steps."
           },
           "tasks": {
             "items": {
@@ -50659,7 +51229,7 @@
             },
             "type": "array",
             "title": "Tasks",
-            "description": "Task names in call order, with repeats; empty for transforms."
+            "description": "Task names in call order, with repeats; empty for other kinds."
           },
           "calls": {
             "items": {
@@ -50963,6 +51533,37 @@
       },
       "RunStepProgress": {
         "properties": {
+          "task_total": {
+            "type": "integer",
+            "title": "Task Total",
+            "description": "Tasks recorded so far, one per call and target",
+            "default": 0
+          },
+          "task_completed": {
+            "type": "integer",
+            "title": "Task Completed",
+            "default": 0
+          },
+          "task_failed": {
+            "type": "integer",
+            "title": "Task Failed",
+            "default": 0
+          },
+          "task_running": {
+            "type": "integer",
+            "title": "Task Running",
+            "default": 0
+          },
+          "task_skipped": {
+            "type": "integer",
+            "title": "Task Skipped",
+            "default": 0
+          },
+          "task_cancelled": {
+            "type": "integer",
+            "title": "Task Cancelled",
+            "default": 0
+          },
           "index": {
             "type": "integer",
             "title": "Index",
@@ -50982,12 +51583,12 @@
               }
             ],
             "title": "Step Id",
-            "description": "Plan-scoped step id; null for transforms and older runs"
+            "description": "Plan-scoped step id of a calibration step; null for others and older runs"
           },
           "key": {
             "type": "string",
             "title": "Key",
-            "description": "Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats",
+            "description": "Identifier of this step occurrence in the plan: the step_id of a calibration step; another step's name, suffixed with its index when the name repeats",
             "default": ""
           },
           "type": {
@@ -50998,7 +51599,7 @@
           "kind": {
             "type": "string",
             "title": "Kind",
-            "description": "\"calibration\" or \"transform\"",
+            "description": "\"calibration\" measures; \"filter\" decides which qubits go on; \"barrier\" makes every target wait; \"transform\" plans later targets, and in older runs also filtered",
             "default": "calibration"
           },
           "execution_id": {
@@ -51011,12 +51612,12 @@
               }
             ],
             "title": "Execution Id",
-            "description": "The step's own execution, once it has started"
+            "description": "The execution that runs the step, once it has started"
           },
           "status": {
             "type": "string",
             "title": "Status",
-            "description": "The execution status; \"pending\" before the step starts while the run may still reach it; \"skipped\" when the run ended without reaching it; \"not_recorded\" for a transform of a run recorded before transform steps had executions"
+            "description": "The step's own status, from its tasks: \"pending\" before the first one; \"running\" (or \"cancelling\") until the execution that runs it ends; then \"failed\" if any task failed, \"cancelled\", \"completed\", or \"skipped\" when it ran no task. A filter or barrier, which runs none, is \"completed\" once it was passed. \"not_recorded\" for a transform of a run recorded before transform steps had executions"
           },
           "transform": {
             "anyOf": [
@@ -51029,19 +51630,21 @@
             ],
             "description": "A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms"
           },
-          "task_total": {
-            "type": "integer",
-            "title": "Task Total",
-            "default": 0
+          "filter_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterResultSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "What a filter step decided; null until its execution's steps ended and for other steps"
           },
           "task_finished": {
             "type": "integer",
             "title": "Task Finished",
-            "default": 0
-          },
-          "task_failed": {
-            "type": "integer",
-            "title": "Task Failed",
+            "description": "Tasks that completed, failed, were cancelled, or were skipped",
             "default": 0
           },
           "figure_paths": {
@@ -51050,7 +51653,7 @@
             },
             "type": "array",
             "title": "Figure Paths",
-            "description": "Figures of the step's finished tasks, in task order"
+            "description": "Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out"
           }
         },
         "type": "object",
@@ -51060,7 +51663,7 @@
           "status"
         ],
         "title": "RunStepProgress",
-        "description": "One planned step of a run and how far its execution got.\n\nEvery step the run reaches, calibration or transform, has its own execution."
+        "description": "One planned step of a run and how far its execution got.\n\nA calibration or filter step shares its execution with the steps around it; a transform has\nits own."
       },
       "RunTriageConfig": {
         "properties": {
@@ -52250,6 +52853,27 @@
         "title": "SettingsResponse",
         "description": "Settings for the QDash application."
       },
+      "SkippedRunsSummary": {
+        "properties": {
+          "excluded": {
+            "type": "integer",
+            "title": "Excluded",
+            "description": "A filter excluded their target, which is no failure"
+          },
+          "after_failure": {
+            "type": "integer",
+            "title": "After Failure",
+            "description": "A task run they depend on failed"
+          }
+        },
+        "type": "object",
+        "required": [
+          "excluded",
+          "after_failure"
+        ],
+        "title": "SkippedRunsSummary",
+        "description": "Task runs of a segment that never started, by why."
+      },
       "SourceFileResponse": {
         "properties": {
           "root": {
@@ -52415,6 +53039,63 @@
         ],
         "title": "SourceSearchMatch",
         "description": "One search hit; ``line`` and ``text`` are null for a path search."
+      },
+      "StepCondition": {
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "status",
+              "metric"
+            ],
+            "title": "Kind"
+          },
+          "source_key": {
+            "type": "string",
+            "title": "Source Key"
+          },
+          "source_call_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source Call Id"
+          },
+          "metric": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Metric"
+          },
+          "threshold": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Threshold"
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "kind",
+          "source_key"
+        ],
+        "title": "StepCondition",
+        "description": "What a filter asks of each qubit: that every call of step ``source_key``, or the call\n``source_call_id`` alone, succeeded and, with a ``metric``, measured at least ``threshold``."
       },
       "StopAgentSessionRequest": {
         "properties": {
@@ -52610,6 +53291,91 @@
         ],
         "title": "Tag",
         "description": "Response model for a tag."
+      },
+      "TargetPlanSummaryView": {
+        "properties": {
+          "planner": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Planner",
+            "description": "The planner, when it named itself"
+          },
+          "selected_count": {
+            "type": "integer",
+            "title": "Selected Count"
+          },
+          "sample_selected": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sample Selected",
+            "description": "The first selected targets, up to 8"
+          },
+          "excluded_count": {
+            "type": "integer",
+            "title": "Excluded Count",
+            "default": 0
+          },
+          "excluded_reasons": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "type": "object",
+            "title": "Excluded Reasons",
+            "description": "Excluded targets per reason, the 8 most common reasons; excluded_count covers all"
+          },
+          "ordering_group_count": {
+            "type": "integer",
+            "title": "Ordering Group Count",
+            "description": "Groups that run one after another; 0 when the order is free",
+            "default": 0
+          },
+          "directionality": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Directionality",
+            "description": "The coupling direction the planner selected, when it says so"
+          },
+          "batch_hint_count": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch Hint Count",
+            "description": "Distinct batch hints given to targets; null when the run recorded none"
+          },
+          "sample_batch_hints": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Sample Batch Hints",
+            "description": "The first distinct batch hints, up to 8"
+          }
+        },
+        "type": "object",
+        "required": [
+          "selected_count"
+        ],
+        "title": "TargetPlanSummaryView",
+        "description": "What a step's planner selected, as its execution recorded it before the step ran."
       },
       "Task": {
         "properties": {
@@ -56983,7 +57749,7 @@
                 "interval": 153600
               },
               "name": "coarse-then-two-pass-ramsey",
-              "spec_version": 3,
+              "spec_version": 4,
               "steps": [
                 {
                   "execution_mode": "parallel_by_mux",
@@ -57258,6 +58024,345 @@
         "title": "VisualizationConfig",
         "description": "Visualization settings for UI rendering.\n\n``show_mux_boundaries`` only controls whether the UI draws MUX outlines;\nMUX membership itself always comes from ``muxes``."
       },
+      "WorkflowOverviewEdge": {
+        "properties": {
+          "from_key": {
+            "type": "string",
+            "title": "From Key"
+          },
+          "to_key": {
+            "type": "string",
+            "title": "To Key"
+          },
+          "reason": {
+            "type": "string",
+            "enum": [
+              "order",
+              "conditional",
+              "explicit_barrier",
+              "planning",
+              "hardware_mode"
+            ],
+            "title": "Reason"
+          },
+          "is_global_barrier": {
+            "type": "boolean",
+            "title": "Is Global Barrier",
+            "description": "True when every target waits: at a Barrier step, or between segments. False otherwise, where each target goes on as soon as its own earlier step ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "from_key",
+          "to_key",
+          "reason",
+          "is_global_barrier"
+        ],
+        "title": "WorkflowOverviewEdge",
+        "description": "Step ``from_key`` comes before step ``to_key``."
+      },
+      "WorkflowOverviewSegment": {
+        "properties": {
+          "segment_id": {
+            "type": "string",
+            "title": "Segment Id",
+            "description": "Prefixed with \"call-<n>:\" when the run made several session.run() calls"
+          },
+          "call_index": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Call Index",
+            "description": "1-based session.run() call it belongs to; null when the run made one"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calibration",
+              "barrier"
+            ],
+            "title": "Kind"
+          },
+          "barrier_reason": {
+            "type": "string",
+            "enum": [
+              "explicit",
+              "planning",
+              "hardware_mode",
+              "none"
+            ],
+            "title": "Barrier Reason",
+            "description": "none for a calibration segment"
+          },
+          "boundary": {
+            "anyOf": [
+              {
+                "type": "string",
+                "const": "planning"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Boundary",
+            "description": "Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler"
+          },
+          "execution_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Execution Id",
+            "description": "The segment's own execution, once it has started"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "The execution's status; pending before the segment starts, and skipped when the run ended without reaching it"
+          },
+          "steps": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOverviewStep"
+            },
+            "type": "array",
+            "title": "Steps"
+          },
+          "skipped_runs": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SkippedRunsSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the segment ended, and for a barrier"
+          },
+          "backend_change": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BackendChangeSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a hardware-mode barrier"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segment_id",
+          "kind",
+          "barrier_reason",
+          "status",
+          "steps"
+        ],
+        "title": "WorkflowOverviewSegment",
+        "description": "Consecutive steps scheduled together, or one barrier step.\n\nFilters and ``Barrier`` steps belong to the segment of the steps around them. Every earlier\nsegment ends before a later one starts."
+      },
+      "WorkflowOverviewStep": {
+        "properties": {
+          "task_total": {
+            "type": "integer",
+            "title": "Task Total",
+            "description": "Tasks recorded so far, one per call and target",
+            "default": 0
+          },
+          "task_completed": {
+            "type": "integer",
+            "title": "Task Completed",
+            "default": 0
+          },
+          "task_failed": {
+            "type": "integer",
+            "title": "Task Failed",
+            "default": 0
+          },
+          "task_running": {
+            "type": "integer",
+            "title": "Task Running",
+            "default": 0
+          },
+          "task_skipped": {
+            "type": "integer",
+            "title": "Task Skipped",
+            "default": 0
+          },
+          "task_cancelled": {
+            "type": "integer",
+            "title": "Task Cancelled",
+            "default": 0
+          },
+          "index": {
+            "type": "integer",
+            "title": "Index",
+            "description": "1-based position in the calibration spec"
+          },
+          "key": {
+            "type": "string",
+            "title": "Key",
+            "description": "Identifier of the step in the run, as its execution records it; prefixed with \"call-<n>:\" when the run made several session.run() calls"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id"
+          },
+          "name": {
+            "type": "string",
+            "title": "Name"
+          },
+          "step_type": {
+            "type": "string",
+            "title": "Step Type"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "calibration",
+              "filter",
+              "transform",
+              "barrier"
+            ],
+            "title": "Kind"
+          },
+          "barrier_mode": {
+            "type": "string",
+            "enum": [
+              "explicit",
+              "planning",
+              "hardware_mode",
+              "none"
+            ],
+            "title": "Barrier Mode",
+            "description": "How the engine runs the step: none within a segment, else its barrier"
+          },
+          "status": {
+            "type": "string",
+            "title": "Status",
+            "description": "The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any. A filter or barrier, which runs none, is completed once it was passed"
+          },
+          "call_ids": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Call Ids"
+          },
+          "task_names": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array",
+            "title": "Task Names"
+          },
+          "continue_on_failure": {
+            "type": "boolean",
+            "title": "Continue On Failure",
+            "default": false
+          },
+          "target_plan": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TargetPlanSummaryView"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null until the step's segment starts, and for unplanned steps"
+          },
+          "condition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/StepCondition"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a filter: what it asks of each qubit, and of which step"
+          },
+          "filter_result": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/FilterResultSummary"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a filter: null until its segment ended"
+          }
+        },
+        "type": "object",
+        "required": [
+          "index",
+          "key",
+          "name",
+          "step_type",
+          "kind",
+          "barrier_mode",
+          "status",
+          "call_ids",
+          "task_names"
+        ],
+        "title": "WorkflowOverviewStep",
+        "description": "One step of the run's calibration spec, with the tasks it recorded so far."
+      },
+      "WorkflowRunOverview": {
+        "properties": {
+          "spec_digest": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Spec Digest",
+            "description": "Digest of the run's spec; null when it ran several"
+          },
+          "segments": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOverviewSegment"
+            },
+            "type": "array",
+            "title": "Segments"
+          },
+          "edges": {
+            "items": {
+              "$ref": "#/components/schemas/WorkflowOverviewEdge"
+            },
+            "type": "array",
+            "title": "Edges"
+          }
+        },
+        "type": "object",
+        "required": [
+          "segments",
+          "edges"
+        ],
+        "title": "WorkflowRunOverview",
+        "description": "The planned workflow of one run, built from the exact spec, or specs, it ran."
+      },
       "qdash__api__schemas__admin__MemberListResponse": {
         "properties": {
           "members": {
@@ -57346,6 +58451,35 @@
         "title": "ProjectListResponse",
         "description": "Response schema for listing projects."
       },
+      "BarrierStep": {
+        "properties": {
+          "type": {
+            "type": "string",
+            "const": "Barrier",
+            "title": "Type"
+          },
+          "step_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Step Id",
+            "description": "Optional name of this barrier in the plan, unique within the spec."
+          }
+        },
+        "additionalProperties": false,
+        "type": "object",
+        "required": [
+          "type"
+        ],
+        "title": "BarrierStep",
+        "description": "Wait until every earlier step finished on every target, however it ended, before any\nlater step starts. Without one, a target goes on as soon as its own inputs are ready."
+      },
       "BringUpStep": {
         "properties": {
           "type": {
@@ -57388,10 +58522,11 @@
               "parallel_by_mux",
               "simultaneous_spectroscopy",
               "sequential",
-              "parallel_batch"
+              "parallel_batch",
+              "auto"
             ],
             "title": "Execution Mode",
-            "description": "How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.",
+            "description": "How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.",
             "default": "parallel_by_mux"
           },
           "continue_on_failure": {
@@ -57412,6 +58547,57 @@
             ],
             "title": "Max Parallel Workers",
             "description": "parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value."
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler",
+            "description": "Target planner of Workflow Core V2 that selects and ranks the step's targets, such as \"qubex-cr\" or \"qubex-local-slot\". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds."
+          },
+          "scheduler_options": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Options",
+            "description": "Settings for the step's target planner, e.g. {\"strict_phase_order\": true}; what each planner reads is its own. Rejected with manual rounds."
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch",
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+          },
+          "max_parallel_ops": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Parallel Ops",
+            "description": "The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers."
           }
         },
         "additionalProperties": false,
@@ -57426,7 +58612,7 @@
         "properties": {
           "spec_version": {
             "type": "integer",
-            "const": 3,
+            "const": 4,
             "title": "Spec Version",
             "description": "Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them."
           },
@@ -57458,6 +58644,9 @@
                   "$ref": "#/components/schemas/FilterByMetricStep"
                 },
                 {
+                  "$ref": "#/components/schemas/BarrierStep"
+                },
+                {
                   "$ref": "#/components/schemas/GenerateCRScheduleStep"
                 },
                 {
@@ -57467,6 +58656,7 @@
               "discriminator": {
                 "propertyName": "type",
                 "mapping": {
+                  "Barrier": "#/components/schemas/BarrierStep",
                   "BringUp": "#/components/schemas/BringUpStep",
                   "ConfigureAll": "#/components/schemas/ConfigureAllStep",
                   "FilterByMetric": "#/components/schemas/FilterByMetricStep",
@@ -57693,7 +58883,7 @@
           "threshold"
         ],
         "title": "FilterByMetricStep",
-        "description": "Keep only the qubits whose metric from the referenced step or call meets the threshold."
+        "description": "Keep only the qubits whose metric from the referenced step or call meets the threshold.\n\nDecided qubit by qubit, as FilterByStatus is, on what this run measured."
       },
       "FilterByStatusStep": {
         "properties": {
@@ -57735,7 +58925,7 @@
           "type"
         ],
         "title": "FilterByStatusStep",
-        "description": "Keep only the qubits whose referenced step or call succeeded."
+        "description": "Keep only the qubits whose referenced step or call succeeded.\n\nEach qubit is decided as soon as its own result is there; put a Barrier before or after\nthe filter to wait for every qubit."
       },
       "GenerateCRScheduleStep": {
         "properties": {
@@ -57912,10 +59102,11 @@
               "simultaneous_spectroscopy",
               "sequential",
               "parallel_batch",
-              "manual"
+              "manual",
+              "auto"
             ],
             "title": "Execution Mode",
-            "description": "Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.",
+            "description": "Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_round).",
             "default": "parallel_by_round"
           },
           "rounds": {
@@ -57934,7 +59125,7 @@
               }
             ],
             "title": "Rounds",
-            "description": "Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [[\"0\", \"8\"], [\"1\", \"9\"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped."
+            "description": "Required with execution_mode manual, which listing them with the mode omitted or auto selects, and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [[\"0\", \"8\"], [\"1\", \"9\"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped."
           },
           "continue_on_failure": {
             "type": "boolean",
@@ -57954,6 +59145,57 @@
             ],
             "title": "Max Parallel Workers",
             "description": "parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value."
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler",
+            "description": "Target planner of Workflow Core V2 that selects and ranks the step's targets, such as \"qubex-cr\" or \"qubex-local-slot\". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds."
+          },
+          "scheduler_options": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Options",
+            "description": "Settings for the step's target planner, e.g. {\"strict_phase_order\": true}; what each planner reads is its own. Rejected with manual rounds."
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch",
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+          },
+          "max_parallel_ops": {
+            "anyOf": [
+              {
+                "type": "integer",
+                "minimum": 1.0
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Max Parallel Ops",
+            "description": "The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers."
           }
         },
         "additionalProperties": false,
@@ -58044,10 +59286,11 @@
             "type": "string",
             "enum": [
               "automatic",
-              "manual"
+              "manual",
+              "auto"
             ],
             "title": "Execution Mode",
-            "description": "automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.",
+            "description": "automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).",
             "default": "automatic"
           },
           "rounds": {
@@ -58092,6 +59335,57 @@
             "title": "Continue On Failure",
             "description": "Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.",
             "default": false
+          },
+          "scheduler": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler",
+            "description": "Target planner of Workflow Core V2 that selects and ranks the step's targets, such as \"qubex-cr\" or \"qubex-local-slot\". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds."
+          },
+          "scheduler_options": {
+            "anyOf": [
+              {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Scheduler Options",
+            "description": "Settings for the step's target planner, e.g. {\"strict_phase_order\": true}; what each planner reads is its own. Rejected with manual rounds."
+          },
+          "batch": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Batch",
+            "description": "Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition."
+          },
+          "targets_from": {
+            "anyOf": [
+              {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9_]{0,63}$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Targets From",
+            "description": "step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds."
           }
         },
         "additionalProperties": false,

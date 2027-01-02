@@ -56,7 +56,7 @@ test("search forwards bounded options and lists root:path:line", async () => {
       return {
         query: options.query,
         mode: "content",
-        matches: [{ root: "qdash", path: "workflow/engine/x.py", line: 12, text: "raise KeyError(qid)" }],
+        matches: [{ root: "qdash", path: "workflow/execution/x.py", line: 12, text: "raise KeyError(qid)" }],
         truncated: true,
       };
     },
@@ -65,7 +65,7 @@ test("search forwards bounded options and lists root:path:line", async () => {
   assert.deepEqual(calls, [
     { query: "KeyError", root: "qdash", pathPrefix: "workflow", mode: undefined, caseSensitive: undefined, limit: 5 },
   ]);
-  assert.match(result.content[0].text, /- qdash:workflow\/engine\/x\.py:12 {2}raise KeyError\(qid\)/);
+  assert.match(result.content[0].text, /- qdash:workflow\/execution\/x\.py:12 {2}raise KeyError\(qid\)/);
   assert.match(result.content[0].text, /stopped at the limit/);
 });
 
@@ -143,6 +143,6 @@ test("an API without the source routes is reported as outdated, not as a missing
       throw error;
     },
   }).get("qdash_read_source");
-  const text = (await tool.execute("t", { path: "qdash/workflow/engine/task/runner.py" })).content[0].text;
+  const text = (await tool.execute("t", { path: "qdash/workflow/execution/task/runner.py" })).content[0].text;
   assert.match(text, /endpoint may be unavailable.*routing\/proxy configuration.*update the API image/);
 });

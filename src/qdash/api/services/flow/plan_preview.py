@@ -7,7 +7,7 @@ their groups depend on run-time state (filters, candidates, calibration data).
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 from qdash.api.schemas.flow import (
     ExecutionPlanIssue,
@@ -34,7 +34,7 @@ from qdash.common.manual_rounds import (
     pair_rounds_for_mode,
     qubit_rounds_for_mode,
 )
-from qdash.datamodel.calibration_spec import STEP_CATALOG
+from qdash.datamodel.calibration_spec import HARDWARE_BATCH_MODES, STEP_CATALOG
 from qdash.datamodel.one_qubit_execution_mode import validate_one_qubit_step_execution_mode
 from qdash.datamodel.two_qubit_execution_mode import (
     DEFAULT_MAX_PARALLEL_OPS,
@@ -73,8 +73,18 @@ _AUTOMATIC_SUMMARIES = {
 
 _OTHER_SUMMARIES = {
     "ConfigureAll": "Configures every box of the targeted MUXes once.",
-    "FilterByStatus": "Keeps the qubits whose referenced step succeeded, at run time.",
-    "FilterByMetric": "Keeps the qubits whose metric meets the threshold, at run time.",
+    "FilterByStatus": (
+        "Keeps the qubits whose referenced step succeeded. Each qubit that passes goes on "
+        "without waiting for the others."
+    ),
+    "FilterByMetric": (
+        "Keeps the qubits whose metric meets the threshold. Each qubit that passes goes on "
+        "without waiting for the others."
+    ),
+    "Barrier": (
+        "Every target finishes the steps above, whatever their outcome, before any target "
+        "starts the steps below."
+    ),
 }
 
 # Where the pairs of an automatic two-qubit step or GenerateCRSchedule come from,
@@ -91,6 +101,9 @@ _PAIR_SOURCES: dict[str | None, str] = {
         "for other targets"
     ),
 }
+
+_IDENTITY_PLANNER = "identity"
+"""The planner that runs the candidate pairs as they are, whatever was measured before."""
 
 _GROUP_LIMITS = (
     "Groups avoid shared qubits, MUXes and modeled modules and hold at most {cap} pairs "
@@ -110,7 +123,52 @@ def _generate_summary(step: StaticStep, target_type: str | None) -> str:
     )
 
 
+# The pairs the identity planner runs, by the run's target class as in _PAIR_SOURCES.
+_IDENTITY_PAIRS: dict[str | None, str] = {
+    "CouplingTargets": "every listed directed pair whose qubits are still candidates",
+    "MuxTargets": "every coupling of the chip between candidate qubits",
+    "QubitTargets": "every coupling of the chip between candidate qubits",
+    None: (
+        "the listed pairs of CouplingTargets, or the chip's couplings between candidate qubits "
+        "for other targets"
+    ),
+}
+
+
+def _picks_pairs_late(step: StaticStep) -> bool:
+    """Whether ``step`` names a planner that picks its pairs from every earlier result."""
+    return step.execution_mode != "manual" and step.scheduler not in (None, _IDENTITY_PLANNER)
+
+
+def _ends_open_work(step: StaticStep) -> bool:
+    """Whether nothing before ``step``, or of it, is still running once the next step starts."""
+    return (
+        step.type in {"ConfigureAll", "GenerateCRSchedule"}
+        or step.execution_mode in HARDWARE_BATCH_MODES
+    )
+
+
+def _named_planner_summary(step: StaticStep, target_type: str | None) -> str:
+    """How the pairs of a two-qubit step are chosen by the planner it names."""
+    limit = (
+        f"At most {step.max_parallel_ops or DEFAULT_MAX_PARALLEL_OPS} pairs run at once "
+        "(max_parallel_ops)."
+    )
+    if step.scheduler == _IDENTITY_PLANNER:
+        pairs = _IDENTITY_PAIRS.get(target_type) or _IDENTITY_PAIRS[None]
+        return (
+            f"Runs {pairs}. Each pair starts once its own two qubits are ready, without waiting "
+            f"for the others. {limit}"
+        )
+    return (
+        f"Once every earlier step ended, the {step.scheduler} planner picks the pairs among the "
+        f"qubits still left. {limit}"
+    )
+
+
 def _automatic_pair_summary(step: StaticStep, target_type: str | None, after_generate: bool) -> str:
+    if step.scheduler is not None:
+        return _named_planner_summary(step, target_type)
     if after_generate:
         return (
             "Runs the groups of the earlier GenerateCRSchedule. Pairs whose qubits a filter "
@@ -172,6 +230,7 @@ def _plan_step(
     *,
     target_type: str | None = None,
     after_generate: bool = False,
+    boundary: Literal["planning"] | None = None,
 ) -> ExecutionPlanStep:
     entry = STEP_CATALOG.get(step.type)
     scope = (entry.task_scope if entry is not None else None) or "none"
@@ -181,6 +240,8 @@ def _plan_step(
         "name": step.name,
         "scope": scope,
         "execution_mode": step.execution_mode,
+        "scheduler": step.scheduler,
+        "boundary": boundary,
         "tasks": list(step.tasks) if step.tasks is not None else None,
     }
     if step.type not in ONE_QUBIT_MODE_STEPS | TWO_QUBIT_MODE_STEPS:
@@ -265,10 +326,12 @@ def build_execution_plan(
             )
             selection_changed = False
             generated = False
+            open_work = False
             steps: list[ExecutionPlanStep] = []
             for index, step in enumerate(run.steps, start=1):
                 # Steps read the candidates, which a filter replaces at run time.
                 known = not selection_changed
+                planned_late = open_work and _picks_pairs_late(step)
                 steps.append(
                     _plan_step(
                         index,
@@ -277,10 +340,15 @@ def build_execution_plan(
                         model,
                         target_type=run.target_type,
                         after_generate=generated,
+                        boundary="planning" if planned_late else None,
                     )
                 )
                 if step.type in {"FilterByStatus", "FilterByMetric"}:
                     selection_changed = True
+                if _ends_open_work(step):
+                    open_work = False
+                elif step.type != "Barrier":
+                    open_work = True
                 generated = generated or step.type == "GenerateCRSchedule"
             runs.append(ExecutionPlanRun(targets=run.targets, steps=steps))
     else:

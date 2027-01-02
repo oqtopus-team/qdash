@@ -27,40 +27,36 @@ from __future__ import annotations
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, Literal, TypeVar, cast
 
+from qdash.datamodel.calibration_spec import step_calls
 from qdash.datamodel.task_call import TaskCallResult
+from qdash.workflow.core.conditions import normalize_metric_value
+from qdash.workflow.execution.call_results import (
+    STOPPED_AFTER_FAILURE,
+    failed_entry,
+    skipped_entry,
+    success_entry,
+    summarize_target,
+)
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping
+    from collections.abc import Callable, Iterable, Mapping
+
+    from qdash.datamodel.calibration_spec import CalibrationSpecStep
 
     # types.py imports this module at runtime for its result annotations.
-    from qdash.workflow.service._internal.types import TargetResultsMap
+    from qdash.workflow.execution.call_types import (
+        CallResultDict,
+        TargetCallSummaryDict,
+        TargetResultsMap,
+    )
+    from qdash.workflow.execution.session import SessionOpResult
+    from qdash.workflow.service.types import StepResultsDict
 
     MetricExtractor = Callable[[dict[str, Any]], dict[str, float]]
 
 # =============================================================================
 # Base Result Types
 # =============================================================================
-
-
-def normalize_metric_value(parameter: Any) -> float | None:
-    """Normalize a task output parameter into a numeric workflow metric.
-
-    Task outputs can cross a Prefect process boundary as serialized dictionaries,
-    while in-process execution returns ``ParameterModel``-like objects. Raw numeric
-    values are also accepted for backwards compatibility.
-    """
-    if parameter is None:
-        return None
-    if isinstance(parameter, dict):
-        parameter = parameter.get("value")
-    elif hasattr(parameter, "value"):
-        parameter = parameter.value
-    if parameter is None:
-        return None
-    try:
-        return float(parameter)
-    except (TypeError, ValueError) as exc:
-        raise ValueError(f"Metric value must be numeric, got {parameter!r}") from exc
 
 
 class _CallAccess:
@@ -286,17 +282,19 @@ class FilterResult:
         output_qids: Qubit IDs after filtering
         filter_criteria: Description of filter applied
         excluded_reasons: Why each removed qubit did not pass, read from the source result
+        pending_qids: Qubit IDs the run ended without deciding on: neither kept nor removed
     """
 
     input_qids: list[str] = field(default_factory=list)
     output_qids: list[str] = field(default_factory=list)
     filter_criteria: str = ""
     excluded_reasons: dict[str, str] = field(default_factory=dict)
+    pending_qids: list[str] = field(default_factory=list)
 
     @property
     def filtered_out(self) -> list[str]:
         """Qubits that were filtered out."""
-        return sorted(set(self.input_qids) - set(self.output_qids))
+        return sorted(set(self.input_qids) - set(self.output_qids) - set(self.pending_qids))
 
     @property
     def pass_rate(self) -> float:
@@ -316,17 +314,19 @@ def build_one_qubit_result(
     step_id: str,
     extract_metrics: MetricExtractor | None = None,
 ) -> OneQubitResult:
-    """Build a typed result from strategy output (stage -> qid -> target result).
+    """Build a typed result from the target results of a step (qid -> target result), or of
+    each stage of a barrier strategy (stage -> qid -> target result).
 
-    ``raw_results`` is normally a
-    :data:`~qdash.workflow.service._internal.types.StageResultsMap`; a stage or target
-    value that is not a dict is skipped.
+    A target result always has a ``status``, which tells the two apart; a value that is not
+    a dict is skipped.
     """
-    result = OneQubitResult(step_id=step_id)
-    for stage_data in raw_results.values():
-        if isinstance(stage_data, dict):
-            result.qubits.update(_target_entries(QubitCalibData, stage_data, extract_metrics))
-    return result
+    targets: dict[str, object] = {}
+    for key, value in raw_results.items():
+        if isinstance(value, dict):
+            targets.update({key: value} if isinstance(value.get("status"), str) else value)
+    return OneQubitResult(
+        qubits=_target_entries(QubitCalibData, targets, extract_metrics), step_id=step_id
+    )
 
 
 def build_two_qubit_result(
@@ -360,3 +360,60 @@ def _target_entries(
                 raw=raw,
             )
     return entries
+
+
+def step_target_results(
+    step: CalibrationSpecStep, ops: Iterable[SessionOpResult]
+) -> dict[str, TargetCallSummaryDict]:
+    """Each target's result of ``step``, as the step runtime records it: its calls in order,
+    a call the engine skipped after a failure of the target's as skipped, and any other
+    call that did not succeed as failed with why."""
+    planned = step_calls(step)
+    by_site: dict[str, dict[str, SessionOpResult]] = {}
+    for op in ops:
+        by_site.setdefault(op.site, {})[op.call_id] = op
+    results: dict[str, TargetCallSummaryDict] = {}
+    for site, by_call in by_site.items():
+        calls: list[CallResultDict] = []
+        failed: str | None = None
+        for call in planned:
+            op = by_call.get(call.resolved_call_id)
+            if op is None:
+                continue
+            if op.status == "succeeded":
+                output = {**op.output, **({"task_id": op.task_id} if op.task_id else {})}
+                calls.append(success_entry(call, output))
+            elif op.status == "skipped" and failed is not None:
+                calls.append(skipped_entry(call, STOPPED_AFTER_FAILURE, failed))
+            else:
+                error = op.error or f"not run ({op.status})"
+                calls.append(failed_entry(call, op.task_id or None, error))
+                failed = call.resolved_call_id
+        results[site] = summarize_target(calls)
+    return results
+
+
+def step_results(
+    *,
+    candidate_qids: list[str],
+    candidate_couplings: list[str],
+    filters: list[FilterResult],
+    metadata: dict[str, Any],
+    steps: dict[str, OneQubitResult | TwoQubitResult],
+    transforms: dict[str, dict[str, Any]],
+) -> StepResultsDict:
+    """The typed results a finished run returns, omitting empty sections; ``transforms`` has
+    each transform step's recorded outcome by its step key, in plan order."""
+    results: StepResultsDict = {
+        "candidate_qids": candidate_qids,
+        "candidate_couplings": candidate_couplings,
+    }
+    if filters:
+        results["filters"] = filters
+    if metadata:
+        results["metadata"] = metadata
+    if steps:
+        results["steps"] = steps
+    if transforms:
+        results["transforms"] = transforms
+    return results

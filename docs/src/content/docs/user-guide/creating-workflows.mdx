@@ -123,14 +123,17 @@ Choose the template for your targets:
 
 ![Execution timeline of four CR schedule groups, G1 to G4, with max_parallel_ops 4 and the task list CheckCrossResonance, CreateZX90, CheckZX90, drawn on four worker lanes that later groups reuse. Each group has its own color and tag: blue G1, orange G2, teal G3, purple G4. G1 runs four pairs at once, 0 to 1, 4 to 5, 12 to 13 and 16 to 17, one per worker. The pairs move through their tasks at different rates: at one moment 0 to 1 is still on CheckCrossResonance, 12 to 13 and 16 to 17 are on CreateZX90, and 4 to 5 is on CheckZX90. 4 to 5, 12 to 13 and 16 to 17 finish first and wait for 0 to 1, the slowest pair. G2 then runs 3 to 1 and 8 to 9, G3 runs 3 to 2, and G4 runs the inter-MUX pair 7 to 10. Each group starts only after every pair of the previous group finishes.](/qdash/images/guides/two-qubit-cr-schedule.gif)
 
-Automatic groups avoid modeled hardware conflicts and run in order. Each pair runs its task
-list independently within a group, and the next group starts after every pair in the current
-group finishes. `max_parallel_ops` defaults to 10 in these automatic templates;
-use 1 for one pair at a time. It limits group size, not hardware capability. `inverse` reverses
-the selected direction in **2Q Calibration from Qubits**.
+Automatic two-qubit steps run on QDash's event-driven scheduler: a coupling starts as
+soon as its control and target qubits finish earlier one-qubit steps and its wiring resources
+are free, without waiting for slower MUXes. `max_parallel_ops` defaults to 10 in automatic
+templates; use 1 for one pair at a time. It limits in-flight pairs, not hardware capability.
+`inverse` reverses the selected direction in **2Q Calibration from Qubits**.
 
-Filter one-qubit results before generating a CR schedule. A later step reuses an existing
-schedule, so set its cap on `GenerateCRSchedule`.
+![Side-by-side timeline comparing a stage-by-stage barrier against wavefront execution on MUX 0 (Q0, Q1, CR 0-1) and MUX 1 (Q4, Q5, CR 4-5). Under a stage barrier, CR 0-1 waits until every one-qubit task on MUX 1 finishes. Under wavefront execution, CR 0-1 starts immediately at t=2 as soon as Q0 and Q1 finish, overlapping with MUX 1.](/qdash/images/guides/workflow-wavefront.gif)
+
+Filter one-qubit results before generating a CR schedule. When a workflow includes an explicit
+`GenerateCRSchedule` step, the following two-qubit step runs those groups in order (each group
+waits for the previous group to finish), so set its cap on `GenerateCRSchedule`.
 
 ## Set Parameters for One Task
 

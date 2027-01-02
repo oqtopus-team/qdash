@@ -429,6 +429,12 @@ def test_exclusions_match_members_by_qubit_number() -> None:
     assert mapping.qids_for_muxes([0], exclude_qids=["012", "not-a-qubit"]) == ["5"]
 
 
+def test_muxes_of_leaves_out_qubits_in_no_mux() -> None:
+    mapping = MuxMapping.from_groups({3: ["12", "13"], 9: ["36"]})
+
+    assert mapping.muxes_of(["36", "7", "12"]) == {"36": 9, "12": 3}
+
+
 def test_selected_mux_ids_must_be_defined() -> None:
     mapping = MuxMapping.from_groups({3: ["12"], 9: ["36"]})
 

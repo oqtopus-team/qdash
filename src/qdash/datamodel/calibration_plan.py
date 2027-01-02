@@ -7,8 +7,8 @@ resolved calls of every step, and the run defaults. ``review_digest`` is a full 
 that content, versioned, so an approval binds to exactly what was shown.
 
 The API builds the content from the spec (``review_steps``); the worker builds the same
-shape from the Step objects it is about to run and the qubits its targets resolve to
-(``qdash.workflow.service._internal.plan_approval``) and refuses to measure when the two differ. The
+shape from the spec it is about to run and the qubits its targets resolve to
+(``qdash.workflow.service.plan_approval``) and refuses to measure when the two differ. The
 content describes the plan only: calibration values, the scientific defaults of a task, the
 hardware state and the task code are read when the run happens and are not part of it.
 
@@ -28,6 +28,7 @@ from qdash.datamodel.calibration_spec import (
     STEP_CATALOG,
     BringUpStep,
     CalibrationSpec,
+    CalibrationSpecStepKind,
     ConfigureAllStep,
     step_calls,
     step_continue_on_failure,
@@ -50,7 +51,7 @@ REVIEW_DIGEST_PATTERN = r"^sha256:v[0-9]+:[0-9a-f]{64}$"
 # The calibration run flow's ``approved_plan`` parameter carries this key in its JSON schema, and the
 # deployment registered from that flow records the schema. The API dispatches a stored plan
 # only to a deployment whose recorded schema advertises this exact contract: an
-# ``ApprovedCalibrationPlan`` checked by ``qdash.workflow.service._internal.plan_approval`` against review
+# ``ApprovedCalibrationPlan`` checked by ``qdash.workflow.service.plan_approval`` against review
 # content of ``PLAN_REVIEW_VERSION``. A change to either side gets a new contract number.
 APPROVED_PLAN_CONTRACT_KEY = "x-qdash-approved-plan-contract"
 APPROVED_PLAN_CONTRACT = 1
@@ -80,11 +81,12 @@ class ReviewCalibrationStepDict(TypedDict):
 
 
 class ReviewTransformStepDict(TypedDict):
-    """A transform step of the review content, with the settings that decide what it keeps."""
+    """A step that runs no tasks (a filter, a transform, a barrier) of the review content,
+    with the settings that decide what it keeps or plans."""
 
     index: int
     type: str
-    kind: Literal["transform"]
+    kind: Literal["filter", "transform", "barrier"]
     settings: dict[str, Any]
 
 
@@ -134,7 +136,7 @@ def review_step(
     *,
     index: int,
     type_name: str,
-    kind: Literal["calibration", "transform"],
+    kind: CalibrationSpecStepKind,
     resolved_step_id: str | None,
     continue_on_failure: bool,
     calls: list[dict[str, Any]],
@@ -142,7 +144,7 @@ def review_step(
     fields: Mapping[str, Any],
 ) -> ReviewStepDict:
     """One step of the review content, built the same way on both sides."""
-    if kind == "transform":
+    if kind != "calibration":
         return {
             "index": index,
             "type": type_name,

@@ -132,4 +132,4 @@ def test_an_sdk_without_the_helper_reaches_the_version_handshake(tmp_path: Path)
     )
 
     assert result.returncode == 0, result.stderr
-    assert json.loads(result.stdout) == ["1.4.0", "rejected"]
+    assert json.loads(result.stdout) == ["1.5.0", "rejected"]

@@ -43,7 +43,7 @@ _ENDED_STEP_STATUSES = frozenset(
 # Step statuses of a step that has not started.
 _WAITING_STEP_STATUSES = frozenset({"pending"})
 # Task statuses the server counts as finished in ``task_finished``.
-_FINISHED_TASK_STATUSES = frozenset({"completed", "failed"})
+_FINISHED_TASK_STATUSES = frozenset({"completed", "failed", "cancelled", "skipped"})
 # Whole run statuses whose reason is worth showing next to them.
 _QUIET_REASON_STATUSES = frozenset({"running", "completed"})
 _PREFIX = "qdash: "

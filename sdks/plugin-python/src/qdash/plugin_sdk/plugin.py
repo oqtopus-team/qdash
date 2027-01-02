@@ -1,10 +1,20 @@
 """The unified plugin contract: one ``PluginSpec`` per installed plugin.
 
 A plugin publishes a :class:`PluginSpec` through a ``qdash.plugins`` entry point named after
-its ``id``, such as ``my-lab = "my_lab.plugin:PLUGIN"``. The spec lists what the plugin
-adds to QDash, each as its own spec: backends with their adapters, manifests and task modules
-(:class:`BackendSpec`), task modules for other backends (:class:`TaskSpec`), scheduler plugins
-(:class:`SchedulerSpec`), after-hooks (:class:`HookSpec`), before-hooks
+its ``id``, such as ``my-lab = "my_lab.plugin:PLUGIN"``. The specs nest in three levels:
+
+* :class:`PluginSpec` is the unit of registration: one per plugin, with its identity, its
+  SDK contract version, and every contribution below. ``plugins.yaml`` enables, disables
+  and configures it as a whole.
+* :class:`BackendSpec` registers one backend: its name, the ``BaseBackend`` adapter the
+  worker builds, its task modules, and its :class:`~qdash.plugin_sdk.BackendManifest`.
+* :class:`~qdash.plugin_sdk.BackendManifest` is the backend's static, API-side metadata
+  (its label, bundled task catalog, flow templates, chip topologies, and API-side
+  capabilities such as chip setup) that the API reads without importing the adapter or
+  any hardware library.
+
+The other contributions are task modules for another plugin's backend (:class:`TaskSpec`),
+target planners (:class:`TargetPlannerSpec`), after-hooks (:class:`HookSpec`), before-hooks
 (:class:`BeforeHookSpec`), API routes (:class:`ApiRouteSpec`), agent tools
 (:class:`AgentToolSpec`), event exporters (:class:`ExporterSpec`), and task knowledge
 (:class:`KnowledgeSpec`). Their targets are ``"<module>:<attribute>"`` strings (or, for
@@ -36,7 +46,7 @@ __all__ = [
     "HookSpec",
     "KnowledgeSpec",
     "PluginSpec",
-    "SchedulerSpec",
+    "TargetPlannerSpec",
     "TaskSpec",
 ]
 
@@ -94,7 +104,11 @@ def _check_unique(plugin_id: str, kind: str, names: list[str]) -> None:
 
 @dataclass(frozen=True)
 class BackendSpec:
-    """A backend a plugin adds.
+    """A backend a plugin adds: how QDash builds it, and what describes it.
+
+    The worker imports :attr:`adapter` only when it runs the backend; the API reads
+    :attr:`manifest` and :attr:`task_catalog` without importing it, so a backend whose
+    hardware library is missing still shows up, with its tasks, in the API.
 
     Attributes:
         name: Backend name, a lowercase identifier such as ``"my_lab"``.
@@ -160,12 +174,16 @@ class BackendSpec:
 
 
 @dataclass(frozen=True)
-class SchedulerSpec:
-    """A scheduler plugin a plugin adds.
+class TargetPlannerSpec:
+    """A target planner a plugin adds.
+
+    A calibration step that names the planner (its ``scheduler``) asks it which targets to
+    run; see :class:`~qdash.plugin_sdk.TargetPlanner`. A backend's default planner comes
+    from ``BaseBackend.default_target_planner`` instead and needs no spec.
 
     Attributes:
-        name: Scheduler plugin name, such as ``"my-lab-1q"``.
-        target: ``"<module>:<attribute>"`` of a scheduler plugin instance, or of a class or
+        name: Planner name, such as ``"my-lab-cr"``, unique among the installed planners.
+        target: ``"<module>:<attribute>"`` of a ``TargetPlanner`` instance, or of a class or
             factory that builds one. A class or factory that takes a ``config`` parameter
             receives the plugin's validated ``plugins.yaml`` config; otherwise it is called
             without arguments.
@@ -180,8 +198,8 @@ class SchedulerSpec:
         Raises:
             ValueError: The name or target is malformed.
         """
-        _check_pattern("scheduler plugin name", self.name, _SLUG_PATTERN, "my-lab-1q")
-        _check_reference(f"Scheduler plugin {self.name!r} target", self.target)
+        _check_pattern("target planner name", self.name, _SLUG_PATTERN, "my-lab-cr")
+        _check_reference(f"Target planner {self.name!r} target", self.target)
 
 
 @dataclass(frozen=True)
@@ -477,7 +495,11 @@ class KnowledgeSpec:
 
 @dataclass(frozen=True)
 class PluginSpec:
-    """What one plugin contributes to QDash.
+    """What one plugin contributes to QDash: the unit QDash registers, enables and configures.
+
+    A backend plugin lists its backends in :attr:`backends` (each a :class:`BackendSpec`
+    carrying its :class:`~qdash.plugin_sdk.BackendManifest`); every other field is an
+    optional extension point that defaults to empty.
 
     Attributes:
         id: Plugin identifier, equal to the name of its ``qdash.plugins`` entry point, such as
@@ -493,7 +515,7 @@ class PluginSpec:
         backends: Backends the plugin adds; names must be unique.
         tasks: Task modules the plugin adds to backends it does not contribute itself; at
             most one entry per backend.
-        schedulers: Scheduler plugins the plugin adds; names must be unique.
+        target_planners: Target planners the plugin adds; names must be unique.
         hooks: After-hooks the plugin adds; names must be unique.
         before_hooks: Before-hooks the plugin adds; names must be unique.
         routes: API route groups the plugin adds; names and prefixes must be unique.
@@ -501,8 +523,8 @@ class PluginSpec:
         exporters: Event exporters the plugin adds; names must be unique.
         knowledge: Task knowledge sets the plugin ships; names must be unique.
         config_schema: ``"<module>:<attribute>"`` of what the plugin's ``plugins.yaml``
-            ``config`` mapping is validated into before a hook, exporter, scheduler, or agent
-            tool target taking ``config``, or a backend taking ``plugin_config``, receives it:
+            ``config`` mapping is validated into before a hook, exporter, target planner, or
+            agent tool target taking ``config``, or a backend taking ``plugin_config``, receives it:
             a Pydantic model, a dataclass, or a callable taking the mapping. ``None`` passes
             the mapping as a ``dict``.
     """
@@ -514,7 +536,7 @@ class PluginSpec:
     description: str = ""
     backends: tuple[BackendSpec, ...] = ()
     tasks: tuple[TaskSpec, ...] = ()
-    schedulers: tuple[SchedulerSpec, ...] = ()
+    target_planners: tuple[TargetPlannerSpec, ...] = ()
     hooks: tuple[HookSpec, ...] = ()
     before_hooks: tuple[BeforeHookSpec, ...] = ()
     routes: tuple[ApiRouteSpec, ...] = ()
@@ -545,7 +567,7 @@ class PluginSpec:
         spec_lists: tuple[tuple[str, tuple[object, ...], type], ...] = (
             ("backend", self.backends, BackendSpec),
             ("task", self.tasks, TaskSpec),
-            ("scheduler plugin", self.schedulers, SchedulerSpec),
+            ("target planner", self.target_planners, TargetPlannerSpec),
             ("hook", self.hooks, HookSpec),
             ("before-hook", self.before_hooks, BeforeHookSpec),
             ("route", self.routes, ApiRouteSpec),
@@ -567,9 +589,7 @@ class PluginSpec:
                     "list the modules in its BackendSpec.task_modules instead"
                 )
                 raise ValueError(msg)
-        _check_unique(
-            self.id, "scheduler plugin", [scheduler.name for scheduler in self.schedulers]
-        )
+        _check_unique(self.id, "target planner", [planner.name for planner in self.target_planners])
         _check_unique(self.id, "hook", [hook.name for hook in self.hooks])
         _check_unique(self.id, "before-hook", [hook.name for hook in self.before_hooks])
         # Route groups may share a prefix when their paths differ; the API checks the mounted

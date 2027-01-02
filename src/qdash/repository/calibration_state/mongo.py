@@ -31,7 +31,11 @@ from qdash.repository.calibration_state._atomic import (
     StoredTarget,
     TargetState,
 )
-from qdash.repository.calibration_state.validation import check_parameter_name, check_target
+from qdash.repository.calibration_state.validation import (
+    check_bulk_read,
+    check_parameter_name,
+    check_target,
+)
 from qdash.repository.daily_history import (
     create_coupling_history_at_revision,
     create_qubit_history_at_revision,
@@ -41,7 +45,11 @@ from qdash.repository.lookups import user_id_for_username
 if TYPE_CHECKING:
     from collections.abc import Hashable, Mapping, Sequence
 
-    from qdash.repository.calibration_state.types import CalibrationTarget, StoredParameter
+    from qdash.repository.calibration_state.types import (
+        CalibrationTarget,
+        CalibrationTargetType,
+        StoredParameter,
+    )
     from qdash.repository.daily_history import SnapshotSource
 
 
@@ -132,6 +140,51 @@ class MongoCalibrationStateStore(AtomicCalibrationStateStore):
             return None
         data = row.get("data")
         return dict(data) if isinstance(data, dict) else {}
+
+    @override
+    def read_many_parameters_with_revisions(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        target_type: CalibrationTargetType,
+        qids: Sequence[str],
+        names: Sequence[str] | None = None,
+    ) -> dict[str, tuple[dict[str, Any], dict[str, int]]]:
+        """``read_parameters_with_revisions`` of every target in ``qids``, in one query.
+
+        Only the requested ``data.<name>`` and ``data_revisions.<name>`` fields leave MongoDB
+        (``data`` and ``data_revisions`` without ``names``; the qid alone for no name). A
+        qid without a document is left out, and no query is made for no qid.
+        """
+        unique = check_bulk_read(project_id, chip_id, target_type, qids, names)
+        projection: dict[str, int] = {"qid": 1}
+        if names is None:
+            projection |= {"data": 1, "data_revisions": 1}
+        else:
+            for name in names:
+                projection |= {f"data.{name}": 1, f"data_revisions.{name}": 1}
+        if not unique:
+            return {}
+        rows = (
+            _document(target_type)
+            .get_collection()
+            .find(
+                {"project_id": project_id, "chip_id": chip_id, "qid": {"$in": unique}}, projection
+            )
+        )
+        found: dict[str, tuple[dict[str, Any], dict[str, int]]] = {}
+        for row in rows:
+            qid = row.get("qid")
+            # The first document of a qid, as a single read's ``find_one`` returns it.
+            if not isinstance(qid, str) or qid in found:
+                continue
+            data = row.get("data")
+            stored = dict(data) if isinstance(data, dict) else {}
+            revisions = row.get("data_revisions")
+            known = revisions if isinstance(revisions, dict) else {}
+            found[qid] = (stored, {name: known.get(name, 0) for name in stored})
+        return found
 
     @override
     def _find(self, target: CalibrationTarget, username: str) -> StoredTarget | None:

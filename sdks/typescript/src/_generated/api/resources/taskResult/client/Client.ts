@@ -26,7 +26,8 @@ export class TaskResultClient {
      * List task results for cross-task investigation.
      *
      * ``step_id`` and ``call_id`` return the results of one planned call, so two
-     * calls of the same task in one step can be read separately.
+     * calls of the same task in one step can be read separately. ``graph_node_id``
+     * returns exactly the results one node of the execution's graph stands for.
      *
      * @param {QDashApi.ListTaskResultsRequest} request
      * @param {TaskResultClient.RequestOptions} requestOptions - Request-specific configuration.
@@ -62,6 +63,7 @@ export class TaskResultClient {
             message_contains: messageContains,
             step_id: stepId,
             call_id: callId,
+            graph_node_id: graphNodeId,
             skip,
             limit,
             include_counts: includeCounts,
@@ -80,6 +82,7 @@ export class TaskResultClient {
             message_contains: messageContains,
             step_id: stepId,
             call_id: callId,
+            graph_node_id: graphNodeId,
             skip,
             limit,
             include_counts: includeCounts,

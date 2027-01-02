@@ -32,12 +32,12 @@ class ResolvedCalibrationStep(UniversalBaseModel):
 
     kind: ResolvedCalibrationStepKind = pydantic.Field()
     """
-    "calibration" runs hardware; "transform" only filters.
+    "calibration" runs hardware; "filter" decides which qubits go on, each on its own; "barrier" makes every target wait; "transform" plans the targets of later steps.
     """
 
     tasks: typing.List[str] = pydantic.Field()
     """
-    Task names in call order, with repeats; empty for transforms.
+    Task names in call order, with repeats; empty for other kinds.
     """
 
     calls: typing.Optional[typing.List[ResolvedTaskCall]] = pydantic.Field(default=None)

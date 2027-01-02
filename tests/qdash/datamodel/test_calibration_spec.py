@@ -1,4 +1,4 @@
-"""Tests for the declarative calibration pipeline spec (version 3)."""
+"""Tests for the declarative calibration pipeline spec (version 4)."""
 
 from __future__ import annotations
 
@@ -12,9 +12,11 @@ from qdash.datamodel import sweep
 from qdash.datamodel.calibration_spec import (
     REMOVED_STEP_TYPES,
     SPEC_V3_CHANGES,
+    SPEC_V4_CHANGES,
     STEP_CATALOG,
     BringUpStep,
     CalibrationSpec,
+    CalibrationSpecTargets,
     OneQubitStep,
     TwoQubitStep,
     UnsupportedCalibrationSpecError,
@@ -51,7 +53,7 @@ def two_qubit(**fields: object) -> dict[str, object]:
 
 def spec(**overrides: object) -> dict[str, object]:
     base: dict[str, object] = {
-        "spec_version": 3,
+        "spec_version": 4,
         "targets": {"qids": ["0", "1"]},
         "steps": [one_qubit()],
     }
@@ -260,7 +262,7 @@ def test_unknown_step_types_and_fields_are_rejected() -> None:
 
 
 @pytest.mark.parametrize("field", ["step_name", "configure"])
-def test_version_3_steps_reject_the_removed_fields(field: str) -> None:
+def test_steps_reject_the_removed_fields(field: str) -> None:
     value = "coh" if field == "step_name" else True
     with pytest.raises(ValidationError, match=f"{field}\n  Extra inputs are not permitted"):
         parse(steps=[one_qubit(**{field: value})])
@@ -612,13 +614,13 @@ def test_plan_lists_resolved_calls_and_digest_is_stable() -> None:
     configured = one_qubit("Configure", "CheckRabi")
     parsed = parse(steps=[configured])
     plan = parsed.plan()
-    assert plan["spec_version"] == 3
+    assert plan["spec_version"] == 4
     assert plan["steps"][0]["calls"][0] == {"name": "Configure", "call_id": "Configure"}
     assert parsed.plan_digest() == parse(steps=[configured]).plan_digest()
     assert parsed.plan_digest() != parse(steps=[one_qubit("CheckRabi")]).plan_digest()
 
 
-@pytest.mark.parametrize("version", [None, 1, 2, 4])
+@pytest.mark.parametrize("version", [None, 1, 2, 3, 5])
 def test_other_spec_versions_are_rejected_not_converted(version: int | None) -> None:
     raw = spec()
     if version is None:
@@ -632,7 +634,10 @@ def test_other_spec_versions_are_rejected_not_converted(version: int | None) -> 
     with pytest.raises(UnsupportedCalibrationSpecError) as caught:
         check_spec_version(raw)
     assert caught.value.problems == [(path, message)]
-    assert SPEC_V3_CHANGES in str(caught.value)
+    # A version 3 spec is told only what changed since; an older one, everything.
+    assert caught.value.args[0].endswith(SPEC_V4_CHANGES) is (version == 3)
+    assert (SPEC_V3_CHANGES in str(caught.value)) is (version != 3)
+    assert '"type": "Barrier"' in str(caught.value)
     # The rejection is a ValueError, so callers that only catch that still stop.
     assert isinstance(caught.value, ValueError)
     with pytest.raises(ValidationError, match=f"spec_version {stated} is no longer accepted"):
@@ -648,19 +653,19 @@ MALFORMED_STEPS = [
 ]
 
 
-@pytest.mark.parametrize("version", [2, 3])
+@pytest.mark.parametrize("version", [3, 4])
 @pytest.mark.parametrize("step", MALFORMED_STEPS)
 def test_malformed_step_values_are_validation_errors_not_crashes(
     version: int, step: dict[str, Any]
 ) -> None:
     raw = spec(spec_version=version, steps=[one_qubit(), step])
     paths = [path for path, _ in legacy_spec_problems(raw)]
-    assert paths == (["spec_version"] if version == 2 else [])
+    assert paths == (["spec_version"] if version == 3 else [])
     with pytest.raises(ValidationError):
         CalibrationSpec.model_validate(raw)
 
 
-def test_version_3_spec_has_no_legacy_problems() -> None:
+def test_current_spec_has_no_legacy_problems() -> None:
     assert legacy_spec_problems(spec()) == []
     check_spec_version(spec())
 
@@ -679,7 +684,7 @@ def test_every_removed_step_type_is_rejected_with_its_replacement(
     step: dict[str, Any], replacement: str
 ) -> None:
     assert step["type"] in REMOVED_STEP_TYPES
-    # Rejected even in a spec that states version 3.
+    # Rejected even in a spec that states the current version.
     raw = spec(steps=[one_qubit(), step])
     [(path, message)] = legacy_spec_problems(raw)
     assert path == "steps[1]"
@@ -786,3 +791,34 @@ def test_configure_all_mux_ids_settings_warn_that_the_step_replaces_them() -> No
     warned = dict(calibration_spec_warnings(parsed))
     assert "replaces this value" in warned["steps[0].call.run.mux_ids"]
     assert "replaces this value" in warned["task_parameters.ConfigureAll.run.mux_ids"]
+
+
+@pytest.mark.parametrize(
+    ("raw", "kind", "canonical"),
+    [
+        ({"qids": ["1", "0"], "mux_ids": [], "pairs": []}, "qids", {"qids": ["1", "0"]}),
+        (
+            {"mux_ids": [2, 0], "exclude_qids": ["8", "1"], "qids": []},
+            "mux_ids",
+            {"mux_ids": [2, 0], "exclude_qids": ["8", "1"]},
+        ),
+        ({"mux_ids": [0]}, "mux_ids", {"mux_ids": [0], "exclude_qids": []}),
+        ({"pairs": [("1", "0"), ["4", "5"]]}, "pairs", {"pairs": [["1", "0"], ["4", "5"]]}),
+    ],
+)
+def test_targets_have_one_canonical_form_of_the_kind_in_use(
+    raw: dict[str, Any], kind: str, canonical: dict[str, Any]
+) -> None:
+    targets = CalibrationSpecTargets.model_validate(raw)
+
+    assert targets.kind == kind
+    assert targets.canonical_dict() == canonical
+    assert CalibrationSpecTargets.model_validate(canonical).canonical_dict() == canonical
+
+
+def test_target_pairs_keep_their_order_and_direction() -> None:
+    targets = CalibrationSpecTargets(pairs=[["4", "5"], ["1", "0"]])
+
+    assert targets.directed_pairs() == [("4", "5"), ("1", "0")]
+    assert targets.pair_qids() == ["0", "1", "4", "5"]
+    assert CalibrationSpecTargets(qids=["0"]).directed_pairs() == []

@@ -600,7 +600,7 @@ class TestFailureIsolation:
 
 
 def _task_runner(state: MagicMock) -> Any:
-    from qdash.workflow.engine.task.runner import TaskRunner
+    from qdash.workflow.execution.task.runner import TaskRunner
 
     return TaskRunner(
         state=state,

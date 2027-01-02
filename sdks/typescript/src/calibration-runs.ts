@@ -15,7 +15,7 @@ import { Run, type Executions, type WaitOptions } from "./runs.js";
 import { QDashPreflightError } from "./errors.js";
 
 /**
- * A spec the calibration run routes accept: a typed version 3 spec, or any JSON object sent
+ * A spec the calibration run routes accept: a typed version 4 spec, or any JSON object sent
  * unchanged. The server rejects an older spec version with the changes it needs.
  */
 export type CalibrationSpecInput = CalibrationSpec | Record<string, unknown>;

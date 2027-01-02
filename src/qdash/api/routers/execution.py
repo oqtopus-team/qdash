@@ -35,6 +35,7 @@ from qdash.api.schemas.execution import (
     ExecutionActivityResponse,
     ExecutionAvailabilityRequest,
     ExecutionAvailabilityResponse,
+    ExecutionGraphResponse,
     ExecutionGroupListParams,
     ExecutionListParams,
     ExecutionLockStatusResponse,
@@ -453,6 +454,24 @@ def get_execution(
     execution_id: str,
     ctx: ProjectContextDep,
     execution_service: ExecutionServiceDep,
+    include_tasks: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include every task result of the execution. When false, they are not read "
+                "and task is empty; the other fields are unchanged."
+            )
+        ),
+    ] = True,
+    include_run_progress: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include the progress of the whole run the execution is a step of. When false, "
+                "the task results of the run's steps are not read and run_progress is null."
+            )
+        ),
+    ] = True,
 ) -> ExecutionResponseDetail:
     """Return the execution detail by its ID.
 
@@ -464,6 +483,10 @@ def get_execution(
         Project context with user and project information
     execution_service : ExecutionService
         Service for execution operations
+    include_tasks : bool
+        Whether to read and return the execution's task results
+    include_run_progress : bool
+        Whether to read and return the progress of the execution's run
 
     Returns
     -------
@@ -472,10 +495,61 @@ def get_execution(
 
     """
     logger.debug("Fetching execution %s, project: %s", execution_id, ctx.project_id)
-    execution = execution_service.get_execution(ctx.project_id, execution_id)
+    execution = execution_service.get_execution(
+        ctx.project_id,
+        execution_id,
+        include_tasks=include_tasks,
+        include_run_progress=include_run_progress,
+    )
     if execution is None:
         raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")
     return execution
+
+
+@router.get(
+    "/executions/{execution_id}/graph",
+    response_model=ExecutionGraphResponse,
+    summary="Get an execution's tasks aggregated by planned call",
+    operation_id="getExecutionGraph",
+    responses={404: {"model": Detail, "description": "No execution with this ID"}},
+)
+def get_execution_graph(
+    execution_id: str,
+    ctx: ProjectContextDep,
+    execution_service: ExecutionServiceDep,
+    include_qids: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include every target in each node's qids. When false, qids is empty; "
+                "qid_count and sample_qids are always set."
+            )
+        ),
+    ] = True,
+    include_tasks: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include lightweight per-task entries for per-target matrix rendering in the DAG."
+            )
+        ),
+    ] = False,
+) -> ExecutionGraphResponse:
+    """Return the execution's tasks as one node per planned call, with their status counts.
+
+    The graph's size follows the plan rather than the number of targets, so a run on
+    1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+    of the execution it created.
+    """
+    graph = execution_service.get_execution_graph(
+        ctx.project_id,
+        execution_id,
+        include_qids=include_qids,
+        include_tasks=include_tasks,
+    )
+    if graph is None:
+        raise HTTPException(status_code=404, detail=f"Execution {execution_id} not found")
+    return graph
 
 
 @router.post(

@@ -41,8 +41,8 @@ def coherence(username: str, chip_id: str, qids: list[str],
 - Keep `username`, `chip_id`, `flow_name`, and `project_id` in the signature; QDash injects them.
   Do not forward `flow_name` to `session.run()`.
 - Keep `@calibration_flow`: its hooks finalize interrupted runs and release hardware reservations.
-- Choose targets with `MuxTargets`, `QubitTargets`, `CouplingTargets`, `AllMuxTargets`, or
-  `AllQubitTargets`. Coupling pairs are directed, `control-target`.
+- Choose targets with `MuxTargets`, `QubitTargets`, or `CouplingTargets`. Coupling pairs are
+  directed, `control-target`.
 - Give repeated tasks distinct call IDs and repeated steps distinct step IDs:
   https://oqtopus-team.github.io/qdash/developer-guide/workflow/task-calls/
 

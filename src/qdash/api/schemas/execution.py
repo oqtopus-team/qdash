@@ -9,7 +9,7 @@ from qdash.datamodel.agent_session import AgentSessionStatus
 from qdash.datamodel.calibration_session import CalibrationSessionStatus
 from qdash.datamodel.field_types import ElapsedTime
 from qdash.datamodel.launch_origin import ReportedLaunchOrigin
-from qdash.datamodel.step_record import TransformStepRecord
+from qdash.datamodel.step_record import ExcludedTarget, TransformStepRecord
 from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.plugin_sdk import TaskWarning
@@ -219,34 +219,75 @@ class ExecutionResponseSummary(BaseModel):
     )
 
 
-class RunStepProgress(BaseModel):
+class StepTaskCounts(BaseModel):
+    """How many tasks of a step are in each status.
+
+    A call retried on a target counts once, with its latest outcome. Tasks in no counted
+    status, such as scheduled ones, are only in ``task_total``.
+    """
+
+    task_total: int = Field(default=0, description="Tasks recorded so far, one per call and target")
+    task_completed: int = 0
+    task_failed: int = 0
+    task_running: int = 0
+    task_skipped: int = 0
+    task_cancelled: int = 0
+
+
+class FilterResultSummary(BaseModel):
+    """How many qubits a filter decided on, and why it excluded the ones it did."""
+
+    input_count: int
+    eligible_count: int = Field(description="Qubits that passed and went on")
+    excluded_count: int
+    pending_count: int = Field(description="Qubits never decided on: the run ended first")
+    excluded: list[ExcludedTarget] = Field(
+        default_factory=list,
+        description=(
+            "Excluded qubits with their reasons: every one in run_progress, the first 8 in a "
+            "workflow overview"
+        ),
+    )
+
+
+class RunStepProgress(StepTaskCounts):
     """One planned step of a run and how far its execution got.
 
-    Every step the run reaches, calibration or transform, has its own execution.
+    A calibration or filter step shares its execution with the steps around it; a transform has
+    its own.
     """
 
     index: int = Field(description="1-based position in the calibration spec")
     name: str
     step_id: str | None = Field(
-        default=None, description="Plan-scoped step id; null for transforms and older runs"
+        default=None,
+        description="Plan-scoped step id of a calibration step; null for others and older runs",
     )
     key: str = Field(
         default="",
         description=(
             "Identifier of this step occurrence in the plan: the step_id of a calibration "
-            "step; a transform's name, suffixed with its index when the name repeats"
+            "step; another step's name, suffixed with its index when the name repeats"
         ),
     )
     type: str = ""
-    kind: str = Field(default="calibration", description='"calibration" or "transform"')
+    kind: str = Field(
+        default="calibration",
+        description=(
+            '"calibration" measures; "filter" decides which qubits go on; "barrier" makes every '
+            'target wait; "transform" plans later targets, and in older runs also filtered'
+        ),
+    )
     execution_id: str | None = Field(
-        default=None, description="The step's own execution, once it has started"
+        default=None, description="The execution that runs the step, once it has started"
     )
     status: str = Field(
         description=(
-            'The execution status; "pending" before the step starts while the run may still '
-            'reach it; "skipped" when the run ended without reaching it; "not_recorded" for a '
-            "transform of a run recorded before transform steps had executions"
+            'The step\'s own status, from its tasks: "pending" before the first one; "running" '
+            '(or "cancelling") until the execution that runs it ends; then "failed" if any task '
+            'failed, "cancelled", "completed", or "skipped" when it ran no task. A filter or '
+            'barrier, which runs none, is "completed" once it was passed. "not_recorded" '
+            "for a transform of a run recorded before transform steps had executions"
         )
     )
     transform: TransformStepRecord | None = Field(
@@ -256,11 +297,21 @@ class RunStepProgress(BaseModel):
             "or the CR groups planned; null for calibration steps and unfinished transforms"
         ),
     )
-    task_total: int = 0
-    task_finished: int = 0
-    task_failed: int = 0
+    filter_result: FilterResultSummary | None = Field(
+        default=None,
+        description=(
+            "What a filter step decided; null until its execution's steps ended and for other steps"
+        ),
+    )
+    task_finished: int = Field(
+        default=0, description="Tasks that completed, failed, were cancelled, or were skipped"
+    )
     figure_paths: list[str] = Field(
-        default_factory=list, description="Figures of the step's finished tasks, in task order"
+        default_factory=list,
+        description=(
+            "Figures of the step's completed and failed tasks, in task order; empty when the "
+            "request leaves figures out"
+        ),
     )
 
 
@@ -308,7 +359,9 @@ class ExecutionResponseDetail(BaseModel):
     start_at: datetime | None = None
     end_at: datetime | None = None
     elapsed_time: ElapsedTime = None
-    task: list[Task]
+    task: list[Task] = Field(
+        description="Tasks of the execution, oldest first; empty when include_tasks is false"
+    )
     note: dict[str, Any]
     tags: list[str] = []
     chip_id: str = ""
@@ -328,6 +381,95 @@ class ExecutionResponseDetail(BaseModel):
     )
     reported_origin: ReportedLaunchOrigin | None = Field(
         default=None, description=_REPORTED_ORIGIN_DESCRIPTION
+    )
+
+
+class ExecutionGraphNode(BaseModel):
+    """One planned call of an execution, aggregating the tasks it ran on every target.
+
+    Tasks with the same ``step_id`` and ``call_id`` form one node; results recorded before
+    task calls existed form one node per task name. ``status`` is the most significant
+    status among the tasks: running, failed, scheduled, cancelled, completed, then pending.
+    ``end_at`` and ``elapsed_time`` stay empty while any task is still open.
+    """
+
+    node_id: str = Field(
+        description=(
+            "Stable identifier of the node within the execution, distinct for every "
+            "planned call and task name; read the names from the other fields."
+        )
+    )
+    label: str
+    task_name: str
+    call_id: str | None = None
+    step_id: str | None = None
+    status: str
+    total: int
+    completed: int
+    running: int
+    scheduled: int
+    failed: int
+    cancelled: int
+    skipped: int = 0
+    warning_count: int = Field(description="Warnings reported across the node's tasks.")
+    qids: list[str] = Field(
+        description=(
+            "Distinct targets of the node's tasks, sorted; empty when include_qids is false"
+        )
+    )
+    qid_count: int = Field(default=0, description="Number of distinct targets.")
+    sample_qids: list[str] = Field(
+        default_factory=list,
+        description="Up to 8 of the distinct targets, the first ones in sorted order.",
+    )
+    sample_task_ids: list[str] = Field(
+        description="Up to 20 task IDs, failed and running tasks first, to open a result."
+    )
+    start_at: datetime | None = None
+    end_at: datetime | None = None
+    elapsed_time: ElapsedTime = None
+
+
+class ExecutionGraphEdge(BaseModel):
+    """``count`` tasks of node ``target`` record a task of node ``source`` as their upstream.
+
+    ``upstream_id`` is the task recorded as the one before, normally on the same target. It does
+    not say which parameter values a task used.
+    """
+
+    source: str
+    target: str
+    count: int = 1
+
+
+class ExecutionGraphTask(BaseModel):
+    """Lightweight per-task entry for per-target matrix rendering in the DAG."""
+
+    task_id: str
+    node_id: str
+    name: str
+    qid: str = ""
+    status: str
+    upstream_id: str | None = None
+    warning_count: int = 0
+    elapsed_time: ElapsedTime = None
+
+
+class ExecutionGraphResponse(BaseModel):
+    """An execution's tasks aggregated into one node per planned call.
+
+    The size of the graph follows the plan, not the number of targets: 1,024 qubits running
+    four calls give four nodes. ``aggregated`` is true when a node stands for several tasks.
+    """
+
+    execution_id: str
+    total_tasks: int
+    aggregated: bool
+    nodes: list[ExecutionGraphNode]
+    edges: list[ExecutionGraphEdge]
+    tasks: list[ExecutionGraphTask] = Field(
+        default_factory=list,
+        description="Lightweight per-task entries when include_tasks is true; empty otherwise.",
     )
 
 

@@ -16,9 +16,9 @@ from qubex.contrib.experiment.readout_parameters_characterization import (
 
 from qdash.datamodel.task import TaskStatusModel
 from qdash.plugin_sdk import InputParameterModel, ProgressPlan, TaskProgress
-from qdash.workflow.engine.progress import resolve_progress_plan
-from qdash.workflow.engine.task.runner import TaskRunner
-from qdash.workflow.engine.task.state import TaskState
+from qdash.workflow.execution.progress import resolve_progress_plan
+from qdash.workflow.execution.task.runner import TaskRunner
+from qdash.workflow.execution.task.state import TaskState
 from qdash_qubex.backend.progress import (
     ReportingTqdm,
     capture_qubex_progress,

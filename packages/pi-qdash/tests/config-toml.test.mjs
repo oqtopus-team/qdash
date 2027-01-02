@@ -84,7 +84,7 @@ async function extension(...servers) {
 
 const CHIPS = { chips: [{ chip_id: "64Qv3", activity_status: "active" }] };
 const SPEC = {
-  spec_version: 3,
+  spec_version: 4,
   targets: { qids: ["0"] },
   steps: [{ type: "OneQubit", step_id: "t1", tasks: [{ name: "CheckT1" }] }],
 };

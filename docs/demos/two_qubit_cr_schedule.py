@@ -1,10 +1,8 @@
 """Render the two-qubit CR schedule execution GIF for the docs and the editor help.
 
 The animation runs a schedule of eight directed CR pairs on a schematic five-MUX wiring with
-``max_parallel_ops = 4``. ``GROUPS`` is the output of the QDash CR scheduler for ``PAIRS``,
-``WIRING`` and ``MAX_PARALLEL_OPS``; the scheduler test
-``tests/qdash/workflow/engine/scheduler/test_cr_schedule_docs_example.py`` recomputes it with
-the scheduler code and fails if it drifts. ``docs/diagrams/cr-schedule-conflict-graph.svg``
+``max_parallel_ops = 4``. ``GROUPS`` matches the conflict-colored groups of ``PAIRS``,
+``WIRING``, and ``MAX_PARALLEL_OPS``; ``docs/diagrams/cr-schedule-conflict-graph.svg``
 draws the same fixture.
 
 Groups run one after another. G1 holds four pairs, so four workers run at once. Inside a group

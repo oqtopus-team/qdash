@@ -15,7 +15,7 @@ import type { CalibrationSpecTaskParameters } from './calibrationSpecTaskParamet
  */
 export interface CalibrationSpec {
   /** Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them. */
-  spec_version: 3;
+  spec_version: 4;
   /**
      * Optional display name of the run. Each step's execution is named <name>_<step name> when given, and after the step alone when omitted.
      * @pattern ^[A-Za-z][A-Za-z0-9_-]{0,63}$

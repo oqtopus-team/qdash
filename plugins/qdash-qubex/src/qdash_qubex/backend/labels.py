@@ -1,8 +1,9 @@
 """Resolve Qubex qubit labels from the chip size QDash records."""
 
 import logging
+from collections.abc import Iterable
 from functools import lru_cache
-from typing import Any
+from typing import Any, Final
 
 from qdash.plugin_sdk import get_services
 from qdash.plugin_sdk.qubit import DEFAULT_NUM_QUBITS, qid_to_label
@@ -32,6 +33,47 @@ def qid_to_label_from_chip(qid: str, *, project_id: str, chip_id: str) -> str:
     if "-" in qid:
         return "-".join(qid_to_label(q, num_qubits) for q in qid.split("-"))
     return qid_to_label(qid, num_qubits)
+
+
+_NOTE_ENTRIES: Final = {
+    "rabi_": ("rabi_params", ""),
+    "maximum_rabi_frequency": ("rabi_params", ""),
+    # Qubex scales a Rabi fit by the control amplitude it was measured with.
+    "control_amplitude": ("rabi_params", ""),
+    "ef_rabi_": ("rabi_params", "-ef"),
+    "hpi_": ("hpi_params", ""),
+    "ef_hpi_": ("hpi_params", "-ef"),
+    "pi_": ("pi_params", ""),
+    "ef_pi_": ("pi_params", "-ef"),
+    "drag_hpi_": ("drag_hpi_params", ""),
+    "drag_pi_": ("drag_pi_params", ""),
+    # A classifier of two or three states has one entry, under the qubit's own label.
+    "average_readout_fidelity": ("state_params", ""),
+    "readout_fidelity_": ("state_params", ""),
+    "average_ef_readout_fidelity": ("state_params", ""),
+    "ef_readout_fidelity_": ("state_params", ""),
+    "cr_": ("cr_params", ""),
+    "cancel_": ("cr_params", ""),
+    "rotary_amplitude": ("cr_params", ""),
+    "zx_rotation_rate": ("cr_params", ""),
+    "zx90_gate_time": ("cr_params", ""),
+}
+"""The note category a QDash parameter belongs to, by the start of its name, and the transition
+its label ends with."""
+
+
+def note_entries_of_parameters(names: Iterable[str], label: str) -> dict[str, dict[str, None]]:
+    """The note entries that the QDash parameters ``names`` of ``label`` describe, each ``None``.
+
+    ``label`` is a qubit's or a coupling's. An entry holds several parameters, such as the
+    amplitude and the duration of a pulse, and is of no use without any one of them.
+    """
+    found: dict[str, dict[str, None]] = {}
+    for name in names:
+        for start, (category, transition) in _NOTE_ENTRIES.items():
+            if name.startswith(start):
+                found.setdefault(category, {})[label + transition] = None
+    return found
 
 
 def note_entries_for_label(note: dict[str, Any], label: str) -> dict[str, Any]:

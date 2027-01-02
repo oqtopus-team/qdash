@@ -4,13 +4,12 @@ from __future__ import annotations
 
 from qdash.datamodel.task_call import TaskCall
 
-SPEC_VERSION = 3
+SPEC_VERSION = 4
 STEP_ID_PATTERN = r"^[a-z][a-z0-9_]{0,63}$"
 
 # BringUp runs these calls unless its spec lists others; a OneQubit or TwoQubit
-# step always lists the calls it runs. ``qdash.workflow.service.tasks``
-# re-exports the list; keep the single copy here so both the worker and the API
-# resolve a step's effective calls identically.
+# step always lists the calls it runs. Keep the single copy here so both the
+# worker and the API resolve a step's effective calls identically.
 
 BRINGUP_TASKS: list[TaskCall] = [
     TaskCall(name="CheckResonatorSpectroscopy"),  # MUX-level: estimates readout_frequency

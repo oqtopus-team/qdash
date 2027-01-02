@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1040 660" role="img" aria-label="Workflow engine architecture. CalibrationSession or a version 3 CalibrationSpec enters CalibrationRuntime, which reserves hardware once. TargetPlanner plugins such as qubex-cr, qubex-local-slot, qubex-checkerboard, or identity select and orient targets using TopologyView and WiringIR. planning/graph.py lowers the spec into CalibrationSegment and BarrierSegment stages. CalibrationSegment runs on the event-driven workflow Scheduler with ResourceTracker hardware exclusion, collision-free per-step concurrency caps, and BatchPolicy, dispatching batches through execution/session.py and Dask isolated workers to TaskRunner. BarrierSegment runs ConfigureAll, BringUp hardware-mode barriers via OneQubitScheduler, and Filter or GenerateCRSchedule transforms that feed narrowed candidates into later segments. Both paths persist execution records and calibration outputs to MongoDB and calib_data.">
+  <style>
+    .qd-root { font-family: var(--vp-font-family-base, -apple-system, "Segoe UI", Roboto, sans-serif); }
+    .qd-title { fill: var(--vp-c-text-1, #1c1c1c); font-size: 14.5px; font-weight: 600; text-anchor: middle; }
+    .qd-sub { fill: var(--vp-c-text-2, #6b6b6b); font-size: 12px; text-anchor: middle; }
+    .qd-label { fill: var(--vp-c-text-2, #6b6b6b); font-size: 11.5px; }
+    .qd-section { fill: var(--vp-c-text-2, #6b6b6b); font-size: 11px; font-weight: 600; letter-spacing: 0.08em; }
+    .qd-edge { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-width: 1.25; }
+    .qd-edge-dashed { fill: none; stroke: var(--qd-diag-edge, #6b6b6b); stroke-opacity: 0.65; stroke-width: 1.25; stroke-dasharray: 4 3; }
+    .qd-head { fill: var(--qd-diag-edge, #6b6b6b); }
+    .qd-frame { fill: var(--qd-diag-surface-muted, #fafafa); stroke: var(--qd-diag-border-subtle, #ebebeb); stroke-width: 1; }
+    .qd-card { fill: var(--qd-diag-surface, #ffffff); stroke: var(--qd-diag-border, #d4d4d4); stroke-width: 1; }
+    .qd-accent { fill: var(--qd-diag-accent-fill, rgba(61, 74, 184, 0.07)); stroke: var(--qd-diag-accent-border, #9ca1cf); stroke-width: 1.25; }
+    .qd-accent-title { fill: var(--qd-diag-accent, #3d4ab8); font-size: 15px; font-weight: 600; text-anchor: middle; }
+    .qd-accent-edge { fill: none; stroke: var(--qd-diag-accent, #3d4ab8); stroke-width: 1.5; }
+    .qd-accent-head { fill: var(--qd-diag-accent, #3d4ab8); }
+    .qd-accent-label { fill: var(--qd-diag-accent, #3d4ab8); font-size: 11.5px; font-weight: 600; }
+    .qd-canvas { fill: var(--qd-diag-canvas, #ffffff); }
+  </style>
+  <defs>
+    <marker id="qd-v2arch-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-head"/>
+    </marker>
+    <marker id="qd-v2arch-accent-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+      <path d="M0,0 L10,5 L0,10 z" class="qd-accent-head"/>
+    </marker>
+  </defs>
+
+  <g class="qd-root">
+    <rect width="100%" height="100%" rx="12" class="qd-canvas"/>
+
+    <!-- Layer 1: Session & Reservation -->
+    <rect x="20" y="14" width="1000" height="92" rx="12" class="qd-frame"/>
+    <text x="36" y="36" class="qd-section">ENTRY AND RESERVATION</text>
+
+    <rect x="40" y="46" width="440" height="48" rx="8" class="qd-card"/>
+    <text x="260" y="67" class="qd-title">CalibrationSession / CalibrationSpec (v3)</text>
+    <text x="260" y="84" class="qd-sub">Validated targets, steps, and TaskCall definitions</text>
+
+    <line x1="480" y1="70" x2="558" y2="70" class="qd-edge" marker-end="url(#qd-v2arch-arrow)"/>
+
+    <rect x="560" y="46" width="440" height="48" rx="8" class="qd-card"/>
+    <text x="780" y="67" class="qd-title">CalibrationRuntime &amp; spec_runner</text>
+    <text x="780" y="84" class="qd-sub">Reserves chip hardware once · manages session and leases</text>
+
+    <!-- Arrow down to Planning -->
+    <line x1="520" y1="106" x2="520" y2="138" class="qd-edge" marker-end="url(#qd-v2arch-arrow)"/>
+
+    <!-- Layer 2: Planning & Lowering -->
+    <rect x="20" y="140" width="1000" height="114" rx="12" class="qd-frame"/>
+    <text x="36" y="162" class="qd-section">TARGET PLANNING AND GRAPH LOWERING</text>
+
+    <rect x="40" y="174" width="430" height="64" rx="8" class="qd-card"/>
+    <text x="255" y="198" class="qd-title">TargetPlanner plugins (qdash.plugin_sdk)</text>
+    <text x="255" y="216" class="qd-sub">qubex-cr · qubex-local-slot · qubex-checkerboard · identity</text>
+    <text x="255" y="231" class="qd-sub">Reads TopologyView, WiringIR, and calibration state</text>
+
+    <line x1="470" y1="206" x2="558" y2="206" class="qd-edge" marker-end="url(#qd-v2arch-arrow)"/>
+    <text x="514" y="197" class="qd-label" text-anchor="middle">TargetPlan</text>
+
+    <rect x="560" y="174" width="440" height="64" rx="8" class="qd-card"/>
+    <text x="780" y="198" class="qd-title">planning/graph.py · lower_calibration_spec()</text>
+    <text x="780" y="216" class="qd-sub">Shared CalibrationSegment DAGs + BarrierSegment splits</text>
+    <text x="780" y="231" class="qd-sub">Per-step max_parallel_ops caps and parameter dependencies</text>
+
+    <!-- Arrows from Lowering to Execution Paths -->
+    <path d="M 670 238 L 670 272 L 320 272 L 320 302" class="qd-accent-edge" marker-end="url(#qd-v2arch-accent-arrow)"/>
+    <text x="332" y="290" class="qd-accent-label">CalibrationSegment (1Q + auto 2Q wavefront)</text>
+
+    <path d="M 860 238 L 860 302" class="qd-edge" marker-end="url(#qd-v2arch-arrow)"/>
+    <text x="870" y="290" class="qd-label">BarrierSegment</text>
+
+    <!-- Layer 3: Execution -->
+    <rect x="20" y="304" width="600" height="226" rx="12" class="qd-accent"/>
+    <text x="36" y="326" class="qd-section">EVENT-DRIVEN EXECUTION</text>
+
+    <rect x="40" y="338" width="560" height="72" rx="8" class="qd-card"/>
+    <text x="320" y="362" class="qd-accent-title">Workflow Scheduler (core/scheduler.py)</text>
+    <text x="320" y="382" class="qd-sub">ResourceTracker (WiringIR exclusion) · collision-free step_caps</text>
+    <text x="320" y="399" class="qd-sub">Priority-aware BatchPolicy · upstream failure skip propagation</text>
+
+    <line x1="320" y1="410" x2="320" y2="442" class="qd-accent-edge" marker-end="url(#qd-v2arch-accent-arrow)"/>
+    <text x="332" y="431" class="qd-accent-label">ready batches</text>
+
+    <rect x="40" y="444" width="560" height="70" rx="8" class="qd-card"/>
+    <text x="320" y="468" class="qd-title">session &amp; dask_executor · Isolated Worker Pool</text>
+    <text x="320" y="487" class="qd-sub">Dask worker processes · TaskRunner per batch · result merge</text>
+    <text x="320" y="503" class="qd-sub">Reports completion/failure events back to Scheduler</text>
+
+    <!-- Feedback arrow from bridge to engine -->
+    <path d="M 600 479 L 612 479 L 612 374 L 602 374" class="qd-accent-edge" marker-end="url(#qd-v2arch-accent-arrow)"/>
+
+    <!-- Barrier Execution Frame -->
+    <rect x="640" y="304" width="380" height="226" rx="12" class="qd-frame"/>
+    <text x="656" y="326" class="qd-section">BARRIER STEPS (segment_runner)</text>
+
+    <rect x="660" y="338" width="340" height="72" rx="8" class="qd-card"/>
+    <text x="830" y="362" class="qd-title">Hardware-Mode Barriers</text>
+    <text x="830" y="381" class="qd-sub">ConfigureAll · BringUp (MUX-level)</text>
+    <text x="830" y="398" class="qd-sub">parallel_batch · simultaneous_spectroscopy</text>
+
+    <rect x="660" y="434" width="340" height="80" rx="8" class="qd-card"/>
+    <text x="830" y="458" class="qd-title">Transform &amp; Re-planning Barriers</text>
+    <text x="830" y="477" class="qd-sub">FilterByStatus · FilterByMetric</text>
+    <text x="830" y="494" class="qd-sub">GenerateCRSchedule · narrows targets</text>
+
+    <!-- Dashed feedback arrow from Transform barrier back to TargetPlanner -->
+    <path d="M 1000 474 L 1030 474 L 1030 206 L 1002 206" class="qd-edge-dashed" marker-end="url(#qd-v2arch-arrow)"/>
+    <text x="1024" y="352" class="qd-label" text-anchor="end" transform="rotate(-90 1024 352)">re-plan survivors</text>
+
+    <!-- Arrows down to Storage -->
+    <line x1="320" y1="530" x2="320" y2="564" class="qd-edge" marker-end="url(#qd-v2arch-arrow)"/>
+    <line x1="830" y1="530" x2="830" y2="564" class="qd-edge" marker-end="url(#qd-v2arch-arrow)"/>
+
+    <!-- Layer 4: Storage -->
+    <rect x="20" y="566" width="1000" height="78" rx="12" class="qd-frame"/>
+    <text x="36" y="588" class="qd-section">STATE AND PERSISTENCE</text>
+
+    <rect x="40" y="596" width="960" height="36" rx="8" class="qd-card"/>
+    <text x="520" y="619" class="qd-title">ExecutionRecord · ResultSaver · MongoDB &amp; calib_data</text>
+  </g>
+</svg>

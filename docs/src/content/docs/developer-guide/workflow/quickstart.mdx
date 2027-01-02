@@ -71,21 +71,18 @@ for its own steps and returns `CalibrationResult`; step exceptions propagate to 
 | `MuxTargets` | Topology members of selected MUXes, minus exclusions |
 | `QubitTargets` | Explicit qubits |
 | `CouplingTargets` | Directed pairs and their endpoint qubits |
-| `AllMuxTargets` | Every MUX |
-| `AllQubitTargets` | Every qubit, including standalone qubits |
 
 Standard templates prefer `mux_ids` over `qids` and reject a missing selection.
-A targeted MUX needs wiring; `AllMuxTargets` rejects topologies with no MUXes.
+A targeted MUX needs wiring.
 
 ## Compose Steps
 
 Shared definitions derive from `qdash.calibration.ExecutionStep`. Constructing one performs no
-I/O. Every step the run reaches creates an Execution: calibration steps record measurements;
-transform steps record filtering or scheduling outcomes without connecting hardware or publishing
-calibration data. `StepSequence` validates dependencies before running.
-Runtime custom steps implement `execute(session, targets, ctx)` and use `self.step_calls(session)`;
-that `session` is the internal runtime, not the public CalibrationSession. Custom steps remain
-worker-only and need their own source-preview support.
+I/O. Adjacent schedulable calibration steps, inline filters, and explicit `Barrier` steps share one
+Execution per segment; hardware-mode barriers, `GenerateCRSchedule`, and dynamic two-qubit planning
+boundaries open separate Executions. `CalibrationSpec` validates
+step order, step IDs, and filter references before running; custom Python `Step` subclasses are not
+supported.
 Keep task lists visible in templates. Repeated tasks need distinct call IDs; repeated steps need
 distinct step IDs. See [Task Calls](/developer-guide/workflow/task-calls/).
 
@@ -93,8 +90,8 @@ distinct step IDs. See [Task Calls](/developer-guide/workflow/task-calls/).
 
 `StepContext` carries candidates, schedules, and typed results between steps. Accepted calibration
 values persist in MongoDB and are resolved by later task preprocessing. Measurement-only outputs
-do not replace them. Each reached step opens a new execution; parallel measurement workers borrow its
-settings and reservation rather than sharing Python objects.
+do not replace them. Each reached calibration segment or barrier step opens a new Execution;
+parallel measurement workers borrow its settings and reservation rather than sharing Python objects.
 
 See [Parameter Resolution](/developer-guide/workflow/parameter-resolution/) and
 [Calibration Data Lifecycle](/developer-guide/workflow/calibration-data-lifecycle/).

@@ -99,7 +99,7 @@ export function useFirstCalibrationProgress(
 
   const executionId = state?.executionId ?? "";
   const executionEnabled = active && executionId !== "";
-  const executionQuery = useGetExecution(executionId, {
+  const executionQuery = useGetExecution(executionId, undefined, {
     query: {
       queryKey: journeyQueryKeys.execution(scope, executionId),
       enabled: executionEnabled,

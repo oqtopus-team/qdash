@@ -56,7 +56,6 @@ from qdash_qubex.tasks.one_qubit_fine.check_drag_hpi_pulse import CheckDRAGHPIPu
 from qdash_qubex.tasks.one_qubit_fine.check_drag_pi_pulse import CheckDRAGPIPulse
 from qdash_qubex.tasks.one_qubit_fine.create_drag_hpi_pulse import CreateDRAGHPIPulse
 from qdash_qubex.tasks.one_qubit_fine.create_drag_pi_pulse import CreateDRAGPIPulse
-from qdash_qubex.tasks.two_qubit.check_zx90 import CheckZX90
 
 # Each one-qubit batch task, its one direct base class, and how many qubits one
 # Qubex call of its batch measures at most.
@@ -194,8 +193,7 @@ def test_no_task_base_class_runs_batches(base: type[BaseTask]) -> None:
 
 
 @pytest.mark.parametrize(
-    "task_class",
-    [X90InterleavedRandomizedBenchmarkingV2, X180InterleavedRandomizedBenchmarking, CheckZX90],
+    "task_class", [X90InterleavedRandomizedBenchmarkingV2, X180InterleavedRandomizedBenchmarking]
 )
 def test_tasks_without_a_batch_keep_running_one_qid_at_a_time(task_class: type[BaseTask]) -> None:
     assert not task_class.supports_batch_run()

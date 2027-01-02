@@ -76,7 +76,8 @@ const withQueryKey = <T extends object, K>(query: T, queryKey: K): T & { queryKe
  * List task results for cross-task investigation.
  *
  * ``step_id`` and ``call_id`` return the results of one planned call, so two
- * calls of the same task in one step can be read separately.
+ * calls of the same task in one step can be read separately. ``graph_node_id``
+ * returns exactly the results one node of the execution's graph stands for.
  * @summary List task results
  */
 export const listTaskResults = (

@@ -2,9 +2,9 @@
 
 Templates build ``qdash.calibration`` definitions and pass them to
 ``CalibrationSession.from_context(context).run(...)``. The fake converts them with
-the worker's own conversion (``qdash.workflow.service._internal.definitions``), so the tests
-check the runtime steps and targets the worker would run, and records the run
-options as keyword arguments.
+the worker's own conversion (``qdash.workflow.service.spec_conversion``), so the tests
+check the calibration spec and its steps, and the targets the worker would run, and
+records the run options as keyword arguments.
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
-from qdash.workflow.service._internal.definitions import runtime_steps, runtime_target
+from qdash.workflow.service.spec_conversion import spec_of_steps, spec_targets, validated_steps
 
 if TYPE_CHECKING:
     import pytest
@@ -70,9 +70,11 @@ def fake_session_class() -> type[Any]:
             self.kwargs = kwargs
             type(self).last_kwargs = kwargs
             type(self).last_definitions = list(steps)
+            spec = spec_of_steps(targets, validated_steps(steps))
             return {
-                "targets": runtime_target(targets),
-                "steps": runtime_steps(steps),
+                "targets": spec_targets(targets),
+                "spec": spec,
+                "steps": spec.steps,
                 "definitions": list(steps),
                 "definition_targets": targets,
                 "args": self.args,

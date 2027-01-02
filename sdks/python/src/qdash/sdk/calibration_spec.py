@@ -1,4 +1,4 @@
-"""Calibration spec definitions, version 3.
+"""Calibration spec definitions, version 4.
 
 :class:`CalibrationSpec` and the step models re-exported here (``OneQubitStep`` and the others)
 are strict models generated from the API's OpenAPI document into
@@ -40,6 +40,7 @@ from qdash.calibration import (
 from qdash.calibration.steps import OneQubitStepExecutionMode as OneQubitExecutionMode
 from qdash.sdk import sweep
 from qdash.sdk._generated._authoring import (
+    BarrierStep,
     BringUpStep,
     CalibrationSpecTargets,
     ConfigureAllStep,
@@ -56,6 +57,7 @@ if TYPE_CHECKING:
     from pydantic import BaseModel
 
 __all__ = [
+    "BarrierStep",
     "BringUpStep",
     "CalibrationSpec",
     "CalibrationSpecInput",
@@ -86,13 +88,13 @@ Qubits = QubitTargets
 
 
 class CalibrationSpec(GeneratedCalibrationSpec):
-    """A calibration spec, version 3.
+    """A calibration spec, version 4.
 
     Targets and steps may also be the shared definitions of :mod:`qdash.calibration`; they
     are written in their spec JSON, with only the fields that were set.
     """
 
-    spec_version: Literal[3] = 3
+    spec_version: Literal[4] = 4
 
     @model_validator(mode="before")
     @classmethod
@@ -115,7 +117,7 @@ class CalibrationSpec(GeneratedCalibrationSpec):
             name: str = ...,
             default_run_parameters: Mapping[str, Any] = ...,
             tags: Sequence[str] = ...,
-            spec_version: Literal[3] = 3,
+            spec_version: Literal[4] = 4,
         ) -> None: ...
 
     def to_spec(self) -> dict[str, Any]:

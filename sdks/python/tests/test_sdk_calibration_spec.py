@@ -41,13 +41,13 @@ def coherence_pipeline() -> CalibrationSpec:
     )
 
 
-def test_example_serializes_to_spec_version_3() -> None:
+def test_example_serializes_to_spec_version_4() -> None:
     time_range = {
         "value": [math.log10(300), math.log10(500_000), 51],
         "value_type": "np.logspace",
     }
     assert coherence_pipeline().to_spec() == {
-        "spec_version": 3,
+        "spec_version": 4,
         "name": "coherence-t1-t2echo",
         "targets": {"qids": ["0", "1"]},
         "steps": [

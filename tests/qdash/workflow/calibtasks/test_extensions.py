@@ -74,6 +74,8 @@ def load(monkeypatch: pytest.MonkeyPatch) -> Iterator[Load]:
     def load_backend(backend: str, *roots: Path) -> Mapping[str, type[BaseTask]]:
         monkeypatch.setenv("CALIB_TASKS_EXTRA_PATHS", os.pathsep.join(map(str, roots)))
         monkeypatch.setattr(loader, "_published", {})
+        # Publishing any backend derives the tasks of every loaded one from ``_definitions`` again,
+        # so a custom task left there would reach the tests that run later in this process.
         monkeypatch.setattr(loader, "_definitions", {})
         return backend_tasks(backend)
 

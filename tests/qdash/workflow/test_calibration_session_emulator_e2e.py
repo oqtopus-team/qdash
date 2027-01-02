@@ -19,6 +19,7 @@ from qdash.calibration import CalibrationResult
 from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 from qdash.dbmodel.calibration.run import RunDocument
 from qdash.repository import MongoExecutionRepository
+from tests.qdash.workflow.in_process import run_in_process
 from tests.qdash.workflow.saved_flows import load_saved_flow_module
 from tests.qdash.workflow.test_calibration_run_grouping_emulator_e2e import (
     _claim_in_memory,
@@ -91,6 +92,12 @@ def {FLOW_NAME}(
 """
 
 
+@pytest.fixture(autouse=True)
+def _batches_in_process(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The tasks record into the in-memory MongoDB, which only this process sees."""
+    run_in_process(monkeypatch)
+
+
 def _save_flow(client: TestClient) -> None:
     response = client.post(
         "/flows",
@@ -117,7 +124,7 @@ def _run_as_worker(
 ) -> tuple[CalibrationResult, CalibrationResult]:
     """Run the saved entrypoint as the worker does, with the loaded flow in the context."""
     from qdash.dbmodel.execution.flow import FlowDocument
-    from qdash.workflow.service._internal import run_identity
+    from qdash.workflow.service import run_identity
 
     flow = FlowDocument.find_one({"project_id": PROJECT_ID, "name": FLOW_NAME}).run()
     assert flow is not None
@@ -159,7 +166,7 @@ def saved(
     test_client: TestClient,
     coordinator: _RecordingCoordinator,  # noqa: F811
 ) -> None:
-    from qdash.workflow.service._internal import run_identity
+    from qdash.workflow.service import run_identity
 
     run_identity._resolved.clear()
     _create_emulator_chip(test_client)

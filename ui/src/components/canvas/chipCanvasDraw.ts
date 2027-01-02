@@ -4,19 +4,25 @@ import { itemWorldRect, type ChipCanvasItem, type ViewTransform } from "./chipCa
 import type { ChipCanvasFrame } from "./ChipCanvasViewport";
 import { CELL_WORLD_SIZE, GAP_WORLD_SIZE } from "./useChipCanvasCamera";
 
+/** The device pixel ratio, or 1 without a window. */
+export function devicePixelRatio(): number {
+  return typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
+}
+
 /**
- * Size a canvas's backing store to `width` x `height` CSS pixels at the device pixel ratio and
- * return a context that draws in CSS pixels, or null when the canvas has no 2D context.
+ * Size a canvas's backing store to `width` x `height` CSS pixels at `ratio` backing pixels per
+ * CSS pixel (the device pixel ratio by default) and return a context that draws in CSS pixels,
+ * or null when the canvas has no 2D context.
  */
 export function prepareHiDpiCanvas(
   canvas: HTMLCanvasElement | null,
   width: number,
   height: number,
+  ratio: number = devicePixelRatio(),
 ): CanvasRenderingContext2D | null {
   if (!canvas) return null;
   const ctx = canvas.getContext("2d");
   if (!ctx) return null;
-  const ratio = typeof window === "undefined" ? 1 : window.devicePixelRatio || 1;
   const backingWidth = Math.max(1, Math.round(width * ratio));
   const backingHeight = Math.max(1, Math.round(height * ratio));
   if (canvas.width !== backingWidth) canvas.width = backingWidth;

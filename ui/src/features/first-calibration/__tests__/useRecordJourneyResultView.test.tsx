@@ -25,6 +25,7 @@ vi.mock("@/client/execution/execution", async (importOriginal) => ({
   ...(await importOriginal<object>()),
   useGetExecution: (
     executionId: string,
+    _params: unknown,
     options: { query: { queryKey: readonly unknown[]; enabled: boolean } },
   ) => {
     execution.calls.push({ executionId, ...options.query });

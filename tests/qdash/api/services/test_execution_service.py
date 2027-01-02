@@ -705,7 +705,7 @@ def test_get_execution_follows_a_pipeline_across_its_steps(monkeypatch: Any, ini
     assert pipeline.root_execution_id == "exec-1"
     assert pipeline.status == "running"
     # A run recorded before transforms had executions: its filter is not reported as pending.
-    assert [s.status for s in pipeline.steps] == ["completed", "not_recorded", "running"]
+    assert [s.status for s in pipeline.steps] == ["failed", "not_recorded", "running"]
     assert pipeline.steps[1].execution_id is None and pipeline.steps[1].transform is None
     first = pipeline.steps[0]
     assert (first.execution_id, first.task_total, first.task_finished, first.task_failed) == (
@@ -721,6 +721,16 @@ def test_get_execution_follows_a_pipeline_across_its_steps(monkeypatch: Any, ini
     from_step = _make_service().get_execution(project_id=PROJECT_ID, execution_id="exec-2")
     assert from_step is not None and from_step.run_progress is not None
     assert from_step.run_progress.root_execution_id == "exec-1"
+
+    # A caller that shows no steps can leave them out; nothing else changes.
+    alone = _make_service().get_execution(
+        project_id=PROJECT_ID, execution_id="exec-2", include_run_progress=False
+    )
+    assert alone is not None
+    assert alone.run_progress is None
+    assert alone.model_dump(exclude={"run_progress"}) == from_step.model_dump(
+        exclude={"run_progress"}
+    )
 
 
 def test_pipeline_between_steps_is_running_while_the_run_holds_the_lock(

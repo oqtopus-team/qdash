@@ -7,9 +7,10 @@ context: CalibrationSession, the pipeline preflight, the hardware reservation, t
 round checks against the emulator chip's wiring and coupling documents, and the steps run
 for real on the in-memory MongoDB of ``tests/conftest.py``.
 
-What is stubbed: Prefect dispatch (recorded), deployment registration, and the two
-functions that would start worker processes; they record each round instead. Both
-schedulers are replaced with failing stubs to prove manual rounds never reach them.
+What is stubbed: Prefect dispatch (recorded), deployment registration, and the run's two
+tasks: Workflow Core V2 runs stand-ins of CheckRabi and CheckCrossResonance in this process,
+which record each target instead of measuring it. The pair planner and the one-qubit
+strategies are replaced with failing stubs to prove manual rounds never reach them.
 No hardware is involved.
 """
 
@@ -20,6 +21,7 @@ from typing import TYPE_CHECKING, Any
 import pytest
 
 from qdash.common.manual_rounds import ManualRoundsError
+from tests.qdash.workflow.in_process import record_task_runs
 from tests.qdash.workflow.test_qubex_emulator_chip_preset import (  # noqa: F401 - pytest fixtures
     CHIP_ID,
     HEADERS,
@@ -75,37 +77,35 @@ PAIRS = '[[("0", "1"), ("4", "5")], [("8", "9")]]'
 QUBITS = '[["0", "8"], ["1", "9"]]'
 
 
-class _Workers:
-    def __init__(self) -> None:
-        self.calls: list[tuple[str, list[str]]] = []
-
-    def qubits(self, qids: list[str], plan: Any, worker: Any) -> dict[str, Any]:
-        assert worker.settings.backend_name == "qubex_emulator"
-        self.calls.append((plan.step_id, list(qids)))
-        return {qid: {"status": "success"} for qid in qids}
-
-    def pairs(self, coupling_qids: list[str], plan: Any, worker: Any) -> dict[str, Any]:
-        self.calls.append((plan.step_id, list(coupling_qids)))
-        return {pair: {"status": "success"} for pair in coupling_qids}
-
-
 @pytest.fixture
-def workers(monkeypatch: pytest.MonkeyPatch) -> _Workers:
-    from qdash.workflow.service._internal.execution import parallel_tasks
+def workers(monkeypatch: pytest.MonkeyPatch) -> list[tuple[str, str]]:
+    """Each ``(task, target)`` the run's stand-in tasks ran, in the order they ran it."""
+    from qdash_qubex.tasks.registry import ALL_TASKS
 
-    record = _Workers()
-    monkeypatch.setattr(parallel_tasks, "run_qubit_calibrations_parallel", record.qubits)
-    monkeypatch.setattr(parallel_tasks, "run_coupling_calibrations_parallel", record.pairs)
+    tasks = [task for task in ALL_TASKS if task.name in ("CheckRabi", "CheckCrossResonance")]
+    ran = record_task_runs(monkeypatch, tasks).started
 
     def forbidden(*_: Any, **__: Any) -> Any:
         raise AssertionError("manual rounds must not be scheduled automatically")
 
-    monkeypatch.setattr("qdash.workflow.engine.CRScheduler", forbidden)
+    monkeypatch.setattr("qdash.workflow.planning.pair_planning.plan_pairs", forbidden)
     monkeypatch.setattr(
-        "qdash.workflow.service._internal.execution.one_qubit_strategy.get_one_qubit_strategy",
+        "qdash.workflow.execution.barriers.one_qubit_strategy.get_one_qubit_strategy",
         forbidden,
     )
-    return record
+    return ran
+
+
+def _rounds(ran: list[tuple[str, str]], task: str, sizes: list[int]) -> list[set[str]]:
+    """The targets ``task`` ran, cut into consecutive rounds of ``sizes``."""
+    targets = [target for name, target in ran if name == task]
+    assert len(targets) == sum(sizes), targets
+    rounds: list[set[str]] = []
+    start = 0
+    for size in sizes:
+        rounds.append(set(targets[start : start + size]))
+        start += size
+    return rounds
 
 
 def _save(client: TestClient, pairs: str = PAIRS, qubits: str = QUBITS) -> dict[str, Any]:
@@ -170,7 +170,7 @@ def test_the_saved_flow_previews_and_runs_its_exact_rounds(
     chip: None,
     test_client: TestClient,
     coordinator: _RecordingCoordinator,  # noqa: F811
-    workers: _Workers,
+    workers: list[tuple[str, str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     details = _save(test_client)
@@ -196,14 +196,14 @@ def test_the_saved_flow_previews_and_runs_its_exact_rounds(
     # The worker rejects the same rounds before any worker starts.
     with pytest.raises(ManualRoundsError, match="current qubits 4, 5 are in no round"):
         _execute(test_client, coordinator, monkeypatch)
-    assert workers.calls == []
+    assert workers == []
 
 
 def test_matching_targets_run_rounds_in_order_without_scheduling(
     chip: None,
     test_client: TestClient,
     coordinator: _RecordingCoordinator,  # noqa: F811
-    workers: _Workers,
+    workers: list[tuple[str, str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     _save(test_client, qubits='[["0", "8"], ["1", "9"], ["4"], ["5"]]')
@@ -213,23 +213,19 @@ def test_matching_targets_run_rounds_in_order_without_scheduling(
 
     result = _execute(test_client, coordinator, monkeypatch)
 
-    assert workers.calls == [
-        ("rabi_rounds", ["0", "8"]),
-        ("rabi_rounds", ["1", "9"]),
-        ("rabi_rounds", ["4"]),
-        ("rabi_rounds", ["5"]),
-        ("cr_rounds", ["0-1", "4-5"]),
-        ("cr_rounds", ["8-9"]),
-    ]
-    assert sorted(result["steps"]["cr_rounds"].couplings) == ["0-1", "4-5", "8-9"]
-    assert sorted(result["steps"]["rabi_rounds"].qubits) == ["0", "1", "4", "5", "8", "9"]
+    # Each round runs after the one before it; the qubits run before the pairs.
+    assert _rounds(workers, "CheckRabi", [2, 2, 1, 1]) == [{"0", "8"}, {"1", "9"}, {"4"}, {"5"}]
+    assert _rounds(workers, "CheckCrossResonance", [2, 1]) == [{"0-1", "4-5"}, {"8-9"}]
+    assert [name for name, _ in workers] == ["CheckRabi"] * 6 + ["CheckCrossResonance"] * 3
+    assert sorted(result.steps["cr_rounds"].couplings) == ["0-1", "4-5", "8-9"]
+    assert sorted(result.steps["rabi_rounds"].qubits) == ["0", "1", "4", "5", "8", "9"]
 
 
 def test_invalid_pairs_are_reported_by_the_preview_and_stop_the_run(
     chip: None,
     test_client: TestClient,
     coordinator: _RecordingCoordinator,  # noqa: F811
-    workers: _Workers,
+    workers: list[tuple[str, str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     # 1-2 shares MUX 0 with 0-1; 9-8 is a coupling of the emulator chip only as 8-9.
@@ -242,14 +238,14 @@ def test_invalid_pairs_are_reported_by_the_preview_and_stop_the_run(
     # The step definition itself is invalid, so the run stops before the pipeline preflight.
     with pytest.raises(ValueError, match=r"steps\[1\].*(?s:.)*share qubit 1"):
         _execute(test_client, coordinator, monkeypatch)
-    assert workers.calls == []
+    assert workers == []
 
 
 def test_target_overrides_are_rejected_by_the_api_and_the_runtime(
     chip: None,
     test_client: TestClient,
     coordinator: _RecordingCoordinator,  # noqa: F811
-    workers: _Workers,
+    workers: list[tuple[str, str]],
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     from qdash.dbmodel.execution.flow import FlowDocument
@@ -273,4 +269,4 @@ def test_target_overrides_are_rejected_by_the_api_and_the_runtime(
     }
     with pytest.raises(ValueError, match="Target overrides are not accepted"):
         _run_dispatched_flow(flow.project_id, flow.flow_function_name, run, monkeypatch)
-    assert workers.calls == []
+    assert workers == []

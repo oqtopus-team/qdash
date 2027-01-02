@@ -2,10 +2,11 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import itertools
 import math
 import threading
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TYPE_CHECKING, Any
 
 import pytest
@@ -463,6 +464,108 @@ def test_delete_removes_one_parameter_and_records_history(harness: Harness) -> N
             "a",
             CalibrationWriteOptions(username="bob", source="manual"),
         )
+
+
+def test_a_guarded_delete_removes_only_exactly_what_was_written(harness: Harness) -> None:
+    written_at = dt.datetime(2026, 11, 24, 1, 2, 3, 456789, tzinfo=dt.UTC)
+    value = {"value": 1.0, "task_id": "t1", "calibrated_at": written_at}
+    harness.seed(QUBIT, {"b": {"value": 2.0}})
+    written = harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW).updated_values
+    mine = replace(WORKFLOW, expected_parameters={"a": StoredParameter(True, written["a"])})
+
+    # The same number from another task is another write.
+    harness.store.apply_parameters(QUBIT, {"a": {"value": 1.0, "task_id": "t2"}}, WORKFLOW)
+    assert harness.store.delete_parameter(QUBIT, "a", mine).applied is False
+    kept = harness.data(QUBIT)
+    assert kept is not None and kept["a"]["task_id"] == "t2"
+
+    harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW)
+    assert harness.store.delete_parameter(QUBIT, "a", mine).applied is True
+    assert harness.data(QUBIT) == {"b": {"value": 2.0}}
+
+
+@pytest.mark.parametrize("between", [[], [{"value": 9.0}]], ids=["rewritten", "round-trip"])
+def test_a_revision_guard_tells_a_later_write_of_the_same_value_apart(
+    harness: Harness, between: list[dict[str, Any]]
+) -> None:
+    value = {"value": 1.0, "task_id": "t1"}
+    harness.seed(QUBIT, {})
+    first = harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW)
+    for other in (*between, value):
+        last = harness.store.apply_parameters(QUBIT, {"a": other}, WORKFLOW)
+    assert last.updated_values == first.updated_values and last.revisions != first.revisions
+
+    def guarded(revisions: Mapping[str, int]) -> CalibrationWriteOptions:
+        stored = {"a": StoredParameter(True, first.updated_values["a"])}
+        return replace(WORKFLOW, expected_parameters=stored, expected_revisions=revisions)
+
+    stale, current = guarded(first.revisions), guarded(last.revisions)
+    assert harness.store.delete_parameter(QUBIT, "a", stale).applied is False
+    assert harness.store.apply_parameters(QUBIT, {"a": 2.0}, stale).applied is False
+    # The guard may name a parameter the write does not touch.
+    assert harness.store.apply_parameters(QUBIT, {"b": 2.0}, stale).applied is False
+    assert harness.data(QUBIT) == {"a": value}
+    assert harness.store.apply_parameters(QUBIT, {"b": 2.0}, current).applied is True
+    assert harness.store.delete_parameter(QUBIT, "a", current).applied is True
+    assert harness.data(QUBIT) == {"b": 2.0}
+
+
+def test_a_replacing_write_keeps_nothing_of_what_it_replaces(harness: Harness) -> None:
+    before = {"value": 0.4, "unit": "a.u."}
+    harness.seed(QUBIT, {"a": before})
+    written = harness.store.apply_parameters(
+        QUBIT, {"a": {"value": 0.5, "task_id": "revoked"}}, WORKFLOW
+    )
+    assert written.updated_values == {"a": {**before, "value": 0.5, "task_id": "revoked"}}
+    undo = replace(
+        WORKFLOW,
+        replace_existing=True,
+        expected_parameters={"a": StoredParameter(True, written.updated_values["a"])},
+        expected_revisions=written.revisions,
+    )
+
+    undone = harness.store.apply_parameters(QUBIT, written.previous_values, undo)
+
+    assert undone.applied and undone.updated_values == {"a": before}
+    assert harness.data(QUBIT) == {"a": before}
+    assert undone.revisions["a"] == written.revisions["a"] + 1
+    # The guards hold all the same: a second undo finds another revision.
+    assert not harness.store.apply_parameters(QUBIT, written.previous_values, undo).applied
+
+
+def test_a_revision_guard_holds_against_a_write_during_the_delete(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    value = {"value": 1.0}
+    harness.seed(QUBIT, {})
+    written = harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW)
+    update, raced = harness.store._update, []
+
+    def race(*args: Any, **kwargs: Any) -> Any:
+        """Writes the same value again between the delete's read and its update."""
+        if not raced:
+            raced.append(True)
+            harness.store.apply_parameters(QUBIT, {"a": value}, WORKFLOW)
+        return update(*args, **kwargs)
+
+    monkeypatch.setattr(harness.store, "_update", race)
+    options = replace(WORKFLOW, expected_revisions=written.revisions)
+    assert harness.store.delete_parameter(QUBIT, "a", options).applied is False
+    assert raced and harness.data(QUBIT) == {"a": value}
+
+
+@pytest.mark.parametrize(
+    "guard",
+    [{"expected_parameters": {"a": StoredParameter(True, 1.0)}}, {"expected_revisions": {"a": 1}}],
+)
+def test_a_guarded_delete_of_what_is_absent_applies_nothing(
+    harness: Harness, guard: dict[str, Any]
+) -> None:
+    options = replace(WORKFLOW, **guard)
+    assert harness.store.delete_parameter(QUBIT, "a", options).applied is False
+    harness.seed(QUBIT, {"b": 2.0})
+    assert harness.store.delete_parameter(QUBIT, "a", options).applied is False
+    assert harness.data(QUBIT) == {"b": 2.0} and harness.history(QUBIT) == []
 
 
 def test_a_failed_history_snapshot_restores_a_deleted_parameter(
@@ -1332,3 +1435,181 @@ def test_a_project_import_is_never_reverted_by_pending_writes(
     assert harness.data(QUBIT) == {"x": {"value": 5}}
     assert harness.history(QUBIT) == [{"x": {"value": 5}}]
     assert harness.unsettled(QUBIT) == {}
+
+
+def test_an_interrupted_history_snapshot_reverts_the_write(
+    harness: Harness, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1.0}})
+
+    def interrupt(*_args: Any, **_kwargs: Any) -> None:
+        monkeypatch.undo()
+        raise KeyboardInterrupt
+
+    monkeypatch.setattr(harness.store, "_record_history", interrupt)
+    with pytest.raises(KeyboardInterrupt):
+        harness.store.apply_parameters(QUBIT, {"a": {"value": 2.0}}, WORKFLOW)
+
+    assert harness.data(QUBIT) == {"a": {"value": 1.0}}
+    assert harness.unsettled(QUBIT) == {}
+
+
+def test_writes_report_revisions_a_reader_can_compare(harness: Harness) -> None:
+    harness.seed(QUBIT, {"a": {"value": 1.0}, "b": {"value": 2.0}})
+    first = harness.store.apply_parameters(QUBIT, {"a": {"value": 10.0}}, WORKFLOW)
+    second = harness.store.apply_parameters(QUBIT, {"a": {"value": 11.0}}, WORKFLOW)
+    assert first.revisions == {"a": 1} and second.revisions == {"a": 2}
+
+    read = harness.store.read_parameters_with_revisions(QUBIT)
+    assert read == ({"a": {"value": 11.0}, "b": {"value": 2.0}}, {"a": 2, "b": 0})
+    named = harness.store.read_parameters_with_revisions(QUBIT, names=["a"])
+    assert named == ({"a": {"value": 11.0}}, {"a": 2})
+    harness.store.delete_parameter(QUBIT, "a", WORKFLOW)
+    assert harness.store.read_parameters_with_revisions(QUBIT, names=["a"]) == ({}, {})
+    assert harness.store.read_parameters_with_revisions(COUPLING) is None
+
+
+def test_a_created_target_reports_first_revisions(harness: Harness) -> None:
+    created = harness.store.apply_parameters(
+        QUBIT,
+        {"a": {"value": 1.0}},
+        CalibrationWriteOptions(username="alice", source="workflow", create_if_missing=True),
+    )
+    assert created.created and created.revisions == {"a": 1}
+
+
+def _bulk_and_single(
+    store: AtomicCalibrationStateStore, qids: Sequence[str], names: Sequence[str] | None
+) -> tuple[dict[str, Any], dict[str, Any]]:
+    bulk = store.read_many_parameters_with_revisions(
+        project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=qids, names=names
+    )
+    single = {
+        qid: found
+        for qid in qids
+        if (
+            found := store.read_parameters_with_revisions(
+                CalibrationTarget(PROJECT, "chip-1", qid, "qubit"), names
+            )
+        )
+        is not None
+    }
+    return bulk, single
+
+
+@pytest.mark.parametrize("names", [None, ["a"], ["a", "missing"], []])
+def test_a_bulk_read_matches_reading_each_target(harness: Harness, names: list[str] | None) -> None:
+    for qid in ("0", "1", "2"):
+        harness.seed(CalibrationTarget(PROJECT, "chip-1", qid, "qubit"), {})
+    first = CalibrationTarget(PROJECT, "chip-1", "0", "qubit")
+    harness.store.apply_parameters(first, {"a": {"value": 1.0}, "b": {"value": 2.0}}, WORKFLOW)
+    harness.store.apply_parameters(first, {"a": {"value": 3.0}}, WORKFLOW)
+    harness.store.apply_parameters(
+        CalibrationTarget(PROJECT, "chip-1", "1", "qubit"), {"a": {"value": 0.0}}, WORKFLOW
+    )
+    # A value written outside the store has no revision.
+    harness.raw_set(CalibrationTarget(PROJECT, "chip-1", "2", "qubit"), "a", {"value": 5.0})
+
+    bulk, single = _bulk_and_single(harness.store, ["0", "1", "2", "absent", "0"], names)
+
+    assert bulk == single
+    assert "absent" not in bulk
+    if names is None:
+        assert bulk["0"][1] == {"a": 2, "b": 1} and bulk["2"][1] == {"a": 0}
+
+
+class _RecordingCollection:
+    """A collection that records every ``find`` it is asked for."""
+
+    def __init__(self, inner: Any) -> None:
+        self.inner = inner
+        self.finds: list[tuple[dict[str, Any], dict[str, Any]]] = []
+
+    def find(self, query: dict[str, Any], projection: dict[str, Any]) -> Any:
+        self.finds.append((query, projection))
+        return self.inner.find(query, projection)
+
+
+@pytest.fixture
+def recorded_qubits(init_db: Any, monkeypatch: pytest.MonkeyPatch) -> _RecordingCollection:
+    recording = _RecordingCollection(QubitDocument.get_collection())
+    monkeypatch.setattr(QubitDocument, "get_collection", classmethod(lambda _cls: recording))
+    return recording
+
+
+def test_a_mongo_bulk_read_is_one_query_of_only_the_named_fields(
+    recorded_qubits: _RecordingCollection,
+) -> None:
+    store = MongoCalibrationStateStore()
+    read = store.read_many_parameters_with_revisions
+
+    assert read(project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=[]) == {}
+    assert recorded_qubits.finds == []
+    read(
+        project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=["0", "1", "0"], names=["a"]
+    )
+    read(project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=["0"], names=[])
+    read(project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=["0"])
+
+    query = {"project_id": PROJECT, "chip_id": "chip-1", "qid": {"$in": ["0", "1"]}}
+    assert recorded_qubits.finds == [
+        (query, {"qid": 1, "data.a": 1, "data_revisions.a": 1}),
+        ({**query, "qid": {"$in": ["0"]}}, {"qid": 1}),
+        ({**query, "qid": {"$in": ["0"]}}, {"qid": 1, "data": 1, "data_revisions": 1}),
+    ]
+
+
+@pytest.mark.parametrize(
+    ("scope", "message"),
+    [
+        ({"project_id": ""}, "in a project"),
+        ({"chip_id": ""}, "chip ID"),
+        ({"target_type": "mux"}, "Unknown calibration target type"),
+        ({"qids": [""]}, "chip ID and a qid"),
+        ({"names": ["a.b"]}, "cannot be written as one field"),
+    ],
+)
+def test_a_mongo_bulk_read_checks_its_scope_before_querying(
+    recorded_qubits: _RecordingCollection, scope: dict[str, Any], message: str
+) -> None:
+    arguments: dict[str, Any] = {
+        "project_id": PROJECT,
+        "chip_id": "chip-1",
+        "target_type": "qubit",
+        "qids": ["0"],
+        **scope,
+    }
+
+    with pytest.raises(ValueError, match=message):
+        MongoCalibrationStateStore().read_many_parameters_with_revisions(**arguments)
+    assert recorded_qubits.finds == []
+
+
+@pytest.mark.parametrize(
+    ("scope", "message"),
+    [
+        ({"project_id": ""}, "in a project"),
+        ({"chip_id": ""}, "chip ID"),
+        ({"target_type": "mux"}, "Unknown calibration target type"),
+        ({"names": ["a.b"]}, "cannot be written as one field"),
+    ],
+)
+def test_a_bulk_read_of_no_target_still_checks_its_scope(
+    harness: Harness, scope: dict[str, Any], message: str
+) -> None:
+    arguments: dict[str, Any] = {
+        "project_id": PROJECT,
+        "chip_id": "chip-1",
+        "target_type": "qubit",
+        "qids": [],
+        **scope,
+    }
+
+    with pytest.raises(ValueError, match=message):
+        harness.store.read_many_parameters_with_revisions(**arguments)
+    assert (
+        harness.store.read_many_parameters_with_revisions(
+            project_id=PROJECT, chip_id="chip-1", target_type="qubit", qids=[]
+        )
+        == {}
+    )

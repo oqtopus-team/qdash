@@ -7,8 +7,10 @@
  */
 import type { ExecutionPlanIssue } from './executionPlanIssue';
 import type { ExecutionPlanRound } from './executionPlanRound';
+import type { ExecutionPlanStepBoundary } from './executionPlanStepBoundary';
 import type { ExecutionPlanStepExecutionMode } from './executionPlanStepExecutionMode';
 import type { ExecutionPlanStepSchedule } from './executionPlanStepSchedule';
+import type { ExecutionPlanStepScheduler } from './executionPlanStepScheduler';
 import type { ExecutionPlanStepScope } from './executionPlanStepScope';
 import type { ExecutionPlanStepTasks } from './executionPlanStepTasks';
 
@@ -25,6 +27,10 @@ export interface ExecutionPlanStep {
   /** What one target of the step is */
   scope: ExecutionPlanStepScope;
   execution_mode?: ExecutionPlanStepExecutionMode;
+  /** Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs */
+  scheduler?: ExecutionPlanStepScheduler;
+  /** Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows */
+  boundary?: ExecutionPlanStepBoundary;
   /** manual: the exact rounds of the source, checked before execution. automatic: groups are formed by the scheduler at run time. none: the step does not schedule targets. */
   schedule: ExecutionPlanStepSchedule;
   rounds?: ExecutionPlanRound[];

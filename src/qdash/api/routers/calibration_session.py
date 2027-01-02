@@ -105,6 +105,15 @@ def get_calibration_session_run(
     run_id: str,
     ctx: ProjectContextDep,
     service: CalibrationSessionServiceDep,
+    include_figures: Annotated[
+        bool,
+        Query(
+            description=(
+                "Include the figure paths of every step's tasks in run_progress. When false, "
+                "they are not read and each step's figure_paths is empty."
+            )
+        ),
+    ] = True,
 ) -> CalibrationRunStateResponse:
     """The run with every step execution, found by its ID however many runs the session has.
 
@@ -114,7 +123,10 @@ def get_calibration_session_run(
     ended. The read changes nothing: no session is checked or closed.
     """
     return service.get_run(
-        project_id=ctx.project_id, calibration_session_id=calibration_session_id, run_id=run_id
+        project_id=ctx.project_id,
+        calibration_session_id=calibration_session_id,
+        run_id=run_id,
+        include_figures=include_figures,
     )
 
 

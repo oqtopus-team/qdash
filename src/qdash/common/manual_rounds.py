@@ -270,6 +270,15 @@ def manual_pair_rounds(rounds: object, *, step: str) -> PairRounds:
     return parse_pair_rounds(rounds, step=step)
 
 
+def mode_for_rounds(mode: str, rounds: object, *, mode_given: bool) -> str:
+    """The execution mode of a step that may list ``rounds``: listing rounds with the mode
+    left unset (``mode_given`` false) or ``"auto"`` asks for them to run as written, so the
+    step is ``manual``. Any other mode stays, and a contradiction is left to the checks."""
+    if rounds is not None and (mode == "auto" or not mode_given):
+        return "manual"
+    return mode
+
+
 def qubit_rounds_for_mode(mode: str, rounds: object, *, step: str) -> QubitRounds | None:
     """Parsed rounds of a one-qubit step; ``rounds`` belongs to ``manual`` only."""
     if mode == "manual":
@@ -277,7 +286,7 @@ def qubit_rounds_for_mode(mode: str, rounds: object, *, step: str) -> QubitRound
     if rounds is not None:
         raise ValueError(
             f"Step {step!r} sets rounds with execution_mode={mode!r}; rounds is only "
-            "accepted with execution_mode='manual'"
+            "accepted with execution_mode='manual' (or 'auto', or the mode left unset)"
         )
     return None
 
@@ -302,7 +311,7 @@ def pair_rounds_for_mode(
     if rounds is not None:
         raise ValueError(
             f"Step {step!r} sets rounds with execution_mode={mode!r}; rounds is only "
-            "accepted with execution_mode='manual'"
+            "accepted with execution_mode='manual' (or 'auto', or the mode left unset)"
         )
     return None
 

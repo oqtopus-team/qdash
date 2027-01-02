@@ -4,8 +4,8 @@ import importlib
 
 import pytest
 
+from qdash.datamodel.calibration_spec import TwoQubitStep, step_id
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service.steps import TwoQubit
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -38,6 +38,10 @@ TWO_QUBIT_SETTINGS = {
 }
 
 
+def _pair_rounds(step: TwoQubitStep) -> list[list[tuple[str, ...]]]:
+    return [[tuple(pair) for pair in round_] for round_ in step.rounds or ()]
+
+
 def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
     install_fake_session(monkeypatch, two_qubit_module, FakeSession)
 
@@ -47,13 +51,18 @@ def test_two_qubit_template_passes_template_task_list(monkeypatch) -> None:
         qids=["0", "1"],
     )
 
-    assert names(result["steps"][1].tasks) == names(two_qubit_module.TWO_QUBIT_TASKS)
-    assert result["steps"][1].step_id == "two_qubit_calibration"
+    [step] = result["steps"]
+    assert names(step.tasks) == names(two_qubit_module.TWO_QUBIT_TASKS)
+    assert step.step_id == "two_qubit_calibration"
+    assert step.max_parallel_ops == 10
     assert {
         name: params
-        for name, params in effective_settings(result["steps"][1].tasks)
+        for name, params in effective_settings(step.tasks)
         if params != DEFAULT_TASK_SETTINGS
     } == TWO_QUBIT_SETTINGS
+    [definition] = result["definitions"]
+    assert definition.scheduler == "qubex-cr"
+    assert definition.scheduler_options == {"inverse": False}
     assert "task_parameters" not in result["kwargs"]
 
 
@@ -65,10 +74,17 @@ def test_two_qubit_template_keeps_custom_tasks(monkeypatch) -> None:
         chip_id="64Q",
         qids=["0", "1"],
         tasks=[TaskCall(name="CheckCrossResonance")],
+        inverse=True,
+        max_parallel_ops=5,
     )
 
-    assert names(result["steps"][1].tasks) == ["CheckCrossResonance"]
-    assert result["steps"][1].resolved_step_id == "two_qubit"
+    [step] = result["steps"]
+    assert names(step.tasks) == ["CheckCrossResonance"]
+    assert step_id(step) == "two_qubit"
+    assert step.max_parallel_ops == 5
+    [definition] = result["definitions"]
+    assert definition.scheduler == "qubex-cr"
+    assert definition.scheduler_options == {"inverse": True}
 
 
 def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None:
@@ -81,7 +97,7 @@ def test_two_qubit_pairs_template_passes_template_task_list(monkeypatch) -> None
     )
 
     [step] = result["steps"]
-    assert isinstance(step, TwoQubit) and step.step_id == "two_qubit_calibration"
+    assert isinstance(step, TwoQubitStep) and step.step_id == "two_qubit_calibration"
     assert step.execution_mode == "automatic" and step.max_parallel_ops == 10
     assert names(step.tasks) == names(two_qubit_pairs_module.TWO_QUBIT_PAIRS_TASKS)
     assert {
@@ -104,7 +120,7 @@ def test_two_qubit_pairs_template_keeps_custom_tasks(monkeypatch) -> None:
     )
 
     [step] = result["steps"]
-    assert isinstance(step, TwoQubit) and step.max_parallel_ops == 3
+    assert isinstance(step, TwoQubitStep) and step.max_parallel_ops == 3
     assert step.step_id == "two_qubit_pairs"
     assert names(step.tasks) == ["CheckCrossResonance"]
 
@@ -116,7 +132,7 @@ def test_two_qubit_pairs_template_targets_exactly_the_directed_pairs(monkeypatch
         "alice", "64Q", [("0", "1"), ("1", "0")], None, 10, ["daily"], "custom_flow", "project-1"
     )
 
-    assert result["targets"].to_coupling_ids("64Q") == ["0-1", "1-0"]
+    assert result["targets"].directed_pairs() == [("0", "1"), ("1", "0")]
     assert result["kwargs"]["tags"] == ["daily"]
     # The run is named from the launch; the template does not pass flow_name on.
     assert result["kwargs"]["flow_name"] is None
@@ -126,7 +142,7 @@ def test_two_qubit_pairs_template_targets_exactly_the_directed_pairs(monkeypatch
 def test_two_qubit_pairs_template_accepts_a_pair_override(monkeypatch) -> None:
     """A pair override replaces the targets; the step stays and groups those pairs."""
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service._internal.flow_targets import override_run
+    from qdash.workflow.service.flow_targets import override_run
 
     install_fake_session(monkeypatch, two_qubit_pairs_module, FakeSession)
     result = two_qubit_pairs_module.two_qubit_pairs(
@@ -134,10 +150,9 @@ def test_two_qubit_pairs_template_accepts_a_pair_override(monkeypatch) -> None:
     )
     override = FlowTargetOverride(coupling_pairs=[["63", "85"], ["85", "63"]])
 
-    targets, steps = override_run(result["targets"], result["steps"], override)
+    run = override_run(result["spec"], override)
 
-    assert targets.to_coupling_ids("64Q") == ["63-85", "85-63"]
-    assert steps == result["steps"]
+    assert run.targets.directed_pairs() == [("63", "85"), ("85", "63")]
 
 
 @pytest.mark.parametrize(
@@ -165,18 +180,17 @@ def test_two_qubit_manual_rounds_template_runs_its_rounds(monkeypatch) -> None:
     result = two_qubit_manual_module.two_qubit_manual_rounds(username="alice", chip_id="64Q")
 
     [step] = result["steps"]
-    assert isinstance(step, TwoQubit) and step.step_id == "two_qubit_calibration"
+    assert isinstance(step, TwoQubitStep) and step.step_id == "two_qubit_calibration"
     assert step.execution_mode == "manual"
-    assert step.rounds == two_qubit_manual_module.ROUNDS
+    assert _pair_rounds(step) == two_qubit_manual_module.ROUNDS
     assert names(step.tasks) == names(two_qubit_manual_module.TWO_QUBIT_MANUAL_ROUNDS_TASKS)
     assert {
         name: params
         for name, params in effective_settings(step.tasks)
         if params != DEFAULT_TASK_SETTINGS
     } == TWO_QUBIT_SETTINGS
-    assert step.rounds is not None
-    pairs = [pair for round_ in step.rounds for pair in round_]
-    assert result["targets"].pairs == pairs == two_qubit_manual_module.TARGET_PAIRS
+    pairs = [pair for round_ in _pair_rounds(step) for pair in round_]
+    assert result["targets"].directed_pairs() == pairs == two_qubit_manual_module.TARGET_PAIRS
 
 
 def test_two_qubit_manual_rounds_template_keeps_custom_tasks(monkeypatch) -> None:
@@ -187,25 +201,21 @@ def test_two_qubit_manual_rounds_template_keeps_custom_tasks(monkeypatch) -> Non
     )
 
     [step] = result["steps"]
-    assert isinstance(step, TwoQubit) and step.execution_mode == "manual"
+    assert isinstance(step, TwoQubitStep) and step.execution_mode == "manual"
     assert step.step_id == "two_qubit_manual_rounds"
-    assert step.rounds == two_qubit_manual_module.ROUNDS
+    assert _pair_rounds(step) == two_qubit_manual_module.ROUNDS
     assert names(step.tasks) == ["CheckCrossResonance"]
 
 
 def test_two_qubit_manual_rounds_template_rejects_target_overrides(monkeypatch) -> None:
     from qdash.datamodel.flow_targets import FlowTargetOverride
-    from qdash.workflow.service._internal.flow_targets import override_run
+    from qdash.workflow.service.flow_targets import override_run
 
     install_fake_session(monkeypatch, two_qubit_manual_module, FakeSession)
     result = two_qubit_manual_module.two_qubit_manual_rounds(username="alice", chip_id="64Q")
 
     with pytest.raises(ValueError, match="Target overrides are not accepted"):
-        override_run(
-            result["targets"],
-            result["steps"],
-            FlowTargetOverride(coupling_pairs=[["0", "1"]]),
-        )
+        override_run(result["spec"], FlowTargetOverride(coupling_pairs=[["0", "1"]]))
 
 
 def test_two_qubit_manual_rounds_template_requires_matching_targets(monkeypatch) -> None:

@@ -5,13 +5,12 @@ import importlib
 import pytest
 
 from qdash.calibration import sweep
-from qdash.workflow.service.steps import (
-    ConfigureAll,
-    FilterByMetric,
-    FilterByStatus,
-    GenerateCRSchedule,
-    OneQubit,
-    TwoQubit,
+from qdash.datamodel.calibration_spec import (
+    ConfigureAllStep,
+    FilterByMetricStep,
+    FilterByStatusStep,
+    OneQubitStep,
+    TwoQubitStep,
 )
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
@@ -32,13 +31,12 @@ def test_full_calibration_passes_template_task_lists(monkeypatch) -> None:
 
     steps = result["steps"]
     assert [type(step) for step in steps] == [
-        ConfigureAll,
-        OneQubit,
-        FilterByStatus,
-        OneQubit,
-        FilterByMetric,
-        GenerateCRSchedule,
-        TwoQubit,
+        ConfigureAllStep,
+        OneQubitStep,
+        FilterByStatusStep,
+        OneQubitStep,
+        FilterByMetricStep,
+        TwoQubitStep,
     ]
     # The steps keep the former step ids, and the X90 filter reads the fine-tune IRB call.
     assert steps[1].step_id == "one_qubit_check"
@@ -48,10 +46,28 @@ def test_full_calibration_passes_template_task_lists(monkeypatch) -> None:
     assert metric_filter.step == "one_qubit_fine_tune"
     assert metric_filter.call_id == "X90InterleavedRandomizedBenchmarking"
     assert metric_filter.metric == "x90_gate_fidelity"
-    assert steps[6].step_id == "two_qubit_calibration"
+    assert steps[5].step_id == "two_qubit_calibration"
     assert names(steps[1].tasks) == names(full_module.FULL_1Q_CHECK_TASKS)
     assert names(steps[3].tasks) == names(full_module.FULL_1Q_FINE_TUNE_TASKS)
-    assert names(steps[6].tasks) == names(full_module.FULL_2Q_TASKS)
+    assert names(steps[5].tasks) == names(full_module.FULL_2Q_TASKS)
+    # The qubex-cr planner selects the pairs, in the direction and cap the template passes.
+    two_qubit = result["definitions"][5]
+    assert two_qubit.scheduler == "qubex-cr"
+    assert two_qubit.scheduler_options == {"inverse": False}
+    assert two_qubit.max_parallel_ops == 10
+
+
+def test_full_calibration_forwards_the_cr_direction_and_cap(monkeypatch) -> None:
+    install_fake_session(monkeypatch, full_module, FakeSession)
+
+    result = full_module.full_calibration(
+        username="alice", chip_id="64Q", mux_ids=[0], inverse=True, max_parallel_ops=4
+    )
+
+    two_qubit = result["definitions"][-1]
+    assert two_qubit.scheduler_options == {"inverse": True}
+    assert two_qubit.max_parallel_ops == 4
+    assert result["steps"][-1].max_parallel_ops == 4
 
 
 def test_full_calibration_requires_explicit_mux_ids(monkeypatch) -> None:

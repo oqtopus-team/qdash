@@ -2,4 +2,4 @@
 
 import typing
 
-TwoQubitStepExecutionMode = typing.Union[typing.Literal["automatic", "manual"], typing.Any]
+TwoQubitStepExecutionMode = typing.Union[typing.Literal["automatic", "manual", "auto"], typing.Any]

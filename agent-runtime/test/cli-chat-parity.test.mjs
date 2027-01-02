@@ -250,7 +250,7 @@ const FIXTURE_PLAN = {
       type: "FilterByStatus",
       name: "filter_by_status",
       step_id: null,
-      kind: "transform",
+      kind: "filter",
       tasks: [],
       calls: [],
       reference: { step: "coherence", call_id: "t1" },
@@ -837,7 +837,7 @@ text("RESULT " + JSON.stringify({
 
 // What both hosts must send for SPEC_SCRIPT: the builders' JSON, with only the fields given.
 const SPEC_SCRIPT_SPEC = {
-  spec_version: 3,
+  spec_version: 4,
   name: "coherence",
   targets: { mux_ids: [0, 1], exclude_qids: ["3"] },
   steps: [

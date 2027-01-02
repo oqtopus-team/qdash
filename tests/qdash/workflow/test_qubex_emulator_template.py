@@ -12,10 +12,10 @@ from qdash.api.services.flow.target_defaults import (
     resolve_target_defaults,
 )
 from qdash.calibration import sweep
+from qdash.datamodel.calibration_spec import CalibrationSpecTargets
 from qdash.datamodel.flow_targets import FlowTargetOverride
 from qdash.datamodel.task_call import TaskCall
-from qdash.workflow.service._internal.flow_targets import override_target
-from qdash.workflow.service.targets import MuxTargets, QubitTargets
+from qdash.workflow.service.flow_targets import override_target
 from tests.qdash.workflow.calibration_session_fake import FakeContext, install_fake_session
 from tests.qdash.workflow.task_call_helpers import effective_settings, names, settings
 
@@ -39,7 +39,7 @@ def test_defaults_to_every_mux_scheduled_like_hardware() -> None:
     result = emulator_template.qubex_emulator_calibration(username="alice", chip_id="emu-16q")
 
     targets = result["targets"]
-    assert isinstance(targets, MuxTargets)
+    assert targets.kind == "mux_ids"
     assert targets.mux_ids == list(range(4)) == emulator_template.MUX_IDS
     assert targets.exclude_qids == []
     [step] = result["steps"]
@@ -75,7 +75,7 @@ def test_qids_select_qubits_when_no_mux_ids_are_given() -> None:
         username="alice", chip_id="emu-16q", qids=["0", "1"]
     )
 
-    assert result["targets"] == QubitTargets(qids=["0", "1"])
+    assert result["targets"] == CalibrationSpecTargets(qids=["0", "1"])
 
 
 def test_mux_ids_take_precedence_over_qids() -> None:
@@ -83,7 +83,7 @@ def test_mux_ids_take_precedence_over_qids() -> None:
         username="alice", chip_id="emu-16q", mux_ids=[3], qids=["0", "1"]
     )
 
-    assert result["targets"] == MuxTargets(mux_ids=[3], exclude_qids=[])
+    assert result["targets"] == CalibrationSpecTargets(mux_ids=[3], exclude_qids=[])
 
 
 def test_execution_dialog_reads_the_template_default_targets() -> None:

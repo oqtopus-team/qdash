@@ -1609,6 +1609,25 @@ class ArtifactPreviewResponse(BaseModel):
     truncated: Annotated[bool, Field(title="Truncated")]
 
 
+class BackendChangeSummary(BaseModel):
+    """
+    How a hardware-mode barrier sets up or takes over the hardware, from the spec.
+    """
+
+    backend: Annotated[str | None, Field(title="Backend")] = None
+    """
+    The run's backend
+    """
+    configuration_mode: Annotated[str | None, Field(title="Configuration Mode")] = None
+    """
+    The layout a ConfigureAll step selects, such as ge-ef-cr
+    """
+    execution_mode: Annotated[str | None, Field(title="Execution Mode")] = None
+    """
+    The execution mode of a step that batches the hardware itself
+    """
+
+
 class BackendDefinitionResponse(BaseModel):
     """
     Backend definition from configuration.
@@ -2110,7 +2129,9 @@ class CalibrationSpecProblemsDetail(BaseModel):
 
 class Kind3(StrEnum):
     calibration = "calibration"
+    filter = "filter"
     transform = "transform"
+    barrier = "barrier"
 
 
 class CancelExecutionResponse(BaseModel):
@@ -3532,6 +3553,85 @@ class ExecutionCalibrationSessionLink(BaseModel):
     """
 
 
+class ExecutionGraphEdge(BaseModel):
+    """
+    ``count`` tasks of node ``target`` record a task of node ``source`` as their upstream.
+
+    ``upstream_id`` is the task recorded as the one before, normally on the same target. It does
+    not say which parameter values a task used.
+    """
+
+    source: Annotated[str, Field(title="Source")]
+    target: Annotated[str, Field(title="Target")]
+    count: Annotated[int, Field(title="Count")] = 1
+
+
+class ExecutionGraphNode(BaseModel):
+    """
+    One planned call of an execution, aggregating the tasks it ran on every target.
+
+    Tasks with the same ``step_id`` and ``call_id`` form one node; results recorded before
+    task calls existed form one node per task name. ``status`` is the most significant
+    status among the tasks: running, failed, scheduled, cancelled, completed, then pending.
+    ``end_at`` and ``elapsed_time`` stay empty while any task is still open.
+    """
+
+    node_id: Annotated[str, Field(title="Node Id")]
+    """
+    Stable identifier of the node within the execution, distinct for every planned call and task name; read the names from the other fields.
+    """
+    label: Annotated[str, Field(title="Label")]
+    task_name: Annotated[str, Field(title="Task Name")]
+    call_id: Annotated[str | None, Field(title="Call Id")] = None
+    step_id: Annotated[str | None, Field(title="Step Id")] = None
+    status: Annotated[str, Field(title="Status")]
+    total: Annotated[int, Field(title="Total")]
+    completed: Annotated[int, Field(title="Completed")]
+    running: Annotated[int, Field(title="Running")]
+    scheduled: Annotated[int, Field(title="Scheduled")]
+    failed: Annotated[int, Field(title="Failed")]
+    cancelled: Annotated[int, Field(title="Cancelled")]
+    skipped: Annotated[int, Field(title="Skipped")] = 0
+    warning_count: Annotated[int, Field(title="Warning Count")]
+    """
+    Warnings reported across the node's tasks.
+    """
+    qids: Annotated[list[str], Field(title="Qids")]
+    """
+    Distinct targets of the node's tasks, sorted; empty when include_qids is false
+    """
+    qid_count: Annotated[int, Field(title="Qid Count")] = 0
+    """
+    Number of distinct targets.
+    """
+    sample_qids: Annotated[list[str] | None, Field(title="Sample Qids")] = None
+    """
+    Up to 8 of the distinct targets, the first ones in sorted order.
+    """
+    sample_task_ids: Annotated[list[str], Field(title="Sample Task Ids")]
+    """
+    Up to 20 task IDs, failed and running tasks first, to open a result.
+    """
+    start_at: Annotated[AwareDatetime | None, Field(title="Start At")] = None
+    end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+
+
+class ExecutionGraphTask(BaseModel):
+    """
+    Lightweight per-task entry for per-target matrix rendering in the DAG.
+    """
+
+    task_id: Annotated[str, Field(title="Task Id")]
+    node_id: Annotated[str, Field(title="Node Id")]
+    name: Annotated[str, Field(title="Name")]
+    qid: Annotated[str, Field(title="Qid")] = ""
+    status: Annotated[str, Field(title="Status")]
+    upstream_id: Annotated[str | None, Field(title="Upstream Id")] = None
+    warning_count: Annotated[int, Field(title="Warning Count")] = 0
+    elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
+
+
 class Kind4(StrEnum):
     execution = "execution"
     agent_session = "agent_session"
@@ -3613,6 +3713,21 @@ class Scope(StrEnum):
     none = "none"
 
 
+class BoundaryEnum(StrEnum):
+    """
+    Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
+    """
+
+    planning = "planning"
+
+
+class Boundary(RootModel[BoundaryEnum | None]):
+    root: Annotated[BoundaryEnum | None, Field(title="Boundary")] = None
+    """
+    Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
+    """
+
+
 class Schedule(StrEnum):
     """
     manual: the exact rounds of the source, checked before execution. automatic: groups are formed by the scheduler at run time. none: the step does not schedule targets.
@@ -3645,6 +3760,14 @@ class ExecutionPlanStep(BaseModel):
     What one target of the step is
     """
     execution_mode: Annotated[str | None, Field(title="Execution Mode")] = None
+    scheduler: Annotated[str | None, Field(title="Scheduler")] = None
+    """
+    Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs
+    """
+    boundary: Annotated[Boundary | None, Field(title="Boundary")] = None
+    """
+    Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
+    """
     schedule: Annotated[Schedule, Field(title="Schedule")]
     """
     manual: the exact rounds of the source, checked before execution. automatic: groups are formed by the scheduler at run time. none: the step does not schedule targets.
@@ -3782,6 +3905,27 @@ class FileTreeNode(BaseModel):
     path: Annotated[str, Field(title="Path")]
     type: Annotated[str, Field(title="Type")]
     children: Annotated[list[FileTreeNode] | None, Field(title="Children")] = None
+
+
+class FilterResultSummary(BaseModel):
+    """
+    How many qubits a filter decided on, and why it excluded the ones it did.
+    """
+
+    input_count: Annotated[int, Field(title="Input Count")]
+    eligible_count: Annotated[int, Field(title="Eligible Count")]
+    """
+    Qubits that passed and went on
+    """
+    excluded_count: Annotated[int, Field(title="Excluded Count")]
+    pending_count: Annotated[int, Field(title="Pending Count")]
+    """
+    Qubits never decided on: the run ended first
+    """
+    excluded: Annotated[list[ExcludedTarget] | None, Field(title="Excluded")] = None
+    """
+    Excluded qubits with their reasons: every one in run_progress, the first 8 in a workflow overview
+    """
 
 
 class Status6(StrEnum):
@@ -7727,11 +7871,13 @@ class RequestedParameterChangeModel(BaseModel):
 
 class Kind7(StrEnum):
     """
-    "calibration" runs hardware; "transform" only filters.
+    "calibration" runs hardware; "filter" decides which qubits go on, each on its own; "barrier" makes every target wait; "transform" plans the targets of later steps.
     """
 
     calibration = "calibration"
+    filter = "filter"
     transform = "transform"
+    barrier = "barrier"
 
 
 class ResolvedCalibrationTargets(BaseModel):
@@ -8171,6 +8317,21 @@ class SettingsResponse(BaseModel):
     timezone: Annotated[str, Field(title="Timezone")] = "Asia/Tokyo"
 
 
+class SkippedRunsSummary(BaseModel):
+    """
+    Task runs of a segment that never started, by why.
+    """
+
+    excluded: Annotated[int, Field(title="Excluded")]
+    """
+    A filter excluded their target, which is no failure
+    """
+    after_failure: Annotated[int, Field(title="After Failure")]
+    """
+    A task run they depend on failed
+    """
+
+
 class SourceFileResponse(BaseModel):
     """
     A line range of one source file, each line prefixed with its number.
@@ -8229,6 +8390,27 @@ class SourceSearchMatch(BaseModel):
     path: Annotated[str, Field(title="Path")]
     line: Annotated[int | None, Field(title="Line")] = None
     text: Annotated[str | None, Field(title="Text")] = None
+
+
+class Kind8(StrEnum):
+    status = "status"
+    metric = "metric"
+
+
+class StepCondition(BaseModel):
+    """
+    What a filter asks of each qubit: that every call of step ``source_key``, or the call
+    ``source_call_id`` alone, succeeded and, with a ``metric``, measured at least ``threshold``.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    kind: Annotated[Kind8, Field(title="Kind")]
+    source_key: Annotated[str, Field(title="Source Key")]
+    source_call_id: Annotated[str | None, Field(title="Source Call Id")] = None
+    metric: Annotated[str | None, Field(title="Metric")] = None
+    threshold: Annotated[float | None, Field(title="Threshold")] = None
 
 
 class StopAgentSessionRequest(BaseModel):
@@ -8319,6 +8501,43 @@ class Tag(BaseModel):
     """
 
     name: Annotated[str, Field(title="Name")]
+
+
+class TargetPlanSummaryView(BaseModel):
+    """
+    What a step's planner selected, as its execution recorded it before the step ran.
+    """
+
+    planner: Annotated[str | None, Field(title="Planner")] = None
+    """
+    The planner, when it named itself
+    """
+    selected_count: Annotated[int, Field(title="Selected Count")]
+    sample_selected: Annotated[list[str] | None, Field(title="Sample Selected")] = None
+    """
+    The first selected targets, up to 8
+    """
+    excluded_count: Annotated[int, Field(title="Excluded Count")] = 0
+    excluded_reasons: Annotated[dict[str, int] | None, Field(title="Excluded Reasons")] = None
+    """
+    Excluded targets per reason, the 8 most common reasons; excluded_count covers all
+    """
+    ordering_group_count: Annotated[int, Field(title="Ordering Group Count")] = 0
+    """
+    Groups that run one after another; 0 when the order is free
+    """
+    directionality: Annotated[str | None, Field(title="Directionality")] = None
+    """
+    The coupling direction the planner selected, when it says so
+    """
+    batch_hint_count: Annotated[int | None, Field(title="Batch Hint Count")] = None
+    """
+    Distinct batch hints given to targets; null when the run recorded none
+    """
+    sample_batch_hints: Annotated[list[str] | None, Field(title="Sample Batch Hints")] = None
+    """
+    The first distinct batch hints, up to 8
+    """
 
 
 class Source11Enum(StrEnum):
@@ -8894,7 +9113,7 @@ class TopologySummary(BaseModel):
     num_qubits: Annotated[int, Field(title="Num Qubits")]
 
 
-class Kind8(StrEnum):
+class Kind9(StrEnum):
     """
     "filter", "cr_schedule", or "transform" for a custom transform step
     """
@@ -8912,7 +9131,7 @@ class TransformStepRecord(BaseModel):
     apply to a kind stay at their defaults (``None`` or empty).
     """
 
-    kind: Annotated[Kind8, Field(title="Kind")]
+    kind: Annotated[Kind9, Field(title="Kind")]
     """
     "filter", "cr_schedule", or "transform" for a custom transform step
     """
@@ -9434,6 +9653,128 @@ class VisualizationConfig(BaseModel):
     """
 
 
+class Reason(StrEnum):
+    order = "order"
+    conditional = "conditional"
+    explicit_barrier = "explicit_barrier"
+    planning = "planning"
+    hardware_mode = "hardware_mode"
+
+
+class WorkflowOverviewEdge(BaseModel):
+    """
+    Step ``from_key`` comes before step ``to_key``.
+    """
+
+    from_key: Annotated[str, Field(title="From Key")]
+    to_key: Annotated[str, Field(title="To Key")]
+    reason: Annotated[Reason, Field(title="Reason")]
+    is_global_barrier: Annotated[bool, Field(title="Is Global Barrier")]
+    """
+    True when every target waits: at a Barrier step, or between segments. False otherwise, where each target goes on as soon as its own earlier step ended
+    """
+
+
+class Kind10(StrEnum):
+    calibration = "calibration"
+    barrier = "barrier"
+
+
+class BarrierReason(StrEnum):
+    """
+    none for a calibration segment
+    """
+
+    explicit = "explicit"
+    planning = "planning"
+    hardware_mode = "hardware_mode"
+    none = "none"
+
+
+class Boundary1Enum(StrEnum):
+    """
+    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
+    """
+
+    planning = "planning"
+
+
+class Boundary1(RootModel[Boundary1Enum | None]):
+    root: Annotated[Boundary1Enum | None, Field(title="Boundary")] = None
+    """
+    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
+    """
+
+
+class Kind11(StrEnum):
+    calibration = "calibration"
+    filter = "filter"
+    transform = "transform"
+    barrier = "barrier"
+
+
+class BarrierMode(StrEnum):
+    """
+    How the engine runs the step: none within a segment, else its barrier
+    """
+
+    explicit = "explicit"
+    planning = "planning"
+    hardware_mode = "hardware_mode"
+    none = "none"
+
+
+class WorkflowOverviewStep(BaseModel):
+    """
+    One step of the run's calibration spec, with the tasks it recorded so far.
+    """
+
+    task_total: Annotated[int, Field(title="Task Total")] = 0
+    """
+    Tasks recorded so far, one per call and target
+    """
+    task_completed: Annotated[int, Field(title="Task Completed")] = 0
+    task_failed: Annotated[int, Field(title="Task Failed")] = 0
+    task_running: Annotated[int, Field(title="Task Running")] = 0
+    task_skipped: Annotated[int, Field(title="Task Skipped")] = 0
+    task_cancelled: Annotated[int, Field(title="Task Cancelled")] = 0
+    index: Annotated[int, Field(title="Index")]
+    """
+    1-based position in the calibration spec
+    """
+    key: Annotated[str, Field(title="Key")]
+    """
+    Identifier of the step in the run, as its execution records it; prefixed with "call-<n>:" when the run made several session.run() calls
+    """
+    step_id: Annotated[str | None, Field(title="Step Id")] = None
+    name: Annotated[str, Field(title="Name")]
+    step_type: Annotated[str, Field(title="Step Type")]
+    kind: Annotated[Kind11, Field(title="Kind")]
+    barrier_mode: Annotated[BarrierMode, Field(title="Barrier Mode")]
+    """
+    How the engine runs the step: none within a segment, else its barrier
+    """
+    status: Annotated[str, Field(title="Status")]
+    """
+    The step's own status, from its tasks as in run_progress: pending before its first one, and skipped when the run or its segment ended without running any. A filter or barrier, which runs none, is completed once it was passed
+    """
+    call_ids: Annotated[list[str], Field(title="Call Ids")]
+    task_names: Annotated[list[str], Field(title="Task Names")]
+    continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
+    target_plan: TargetPlanSummaryView | None = None
+    """
+    Null until the step's segment starts, and for unplanned steps
+    """
+    condition: StepCondition | None = None
+    """
+    For a filter: what it asks of each qubit, and of which step
+    """
+    filter_result: FilterResultSummary | None = None
+    """
+    For a filter: null until its segment ended
+    """
+
+
 class QdashApiSchemasAdminProjectListResponse(BaseModel):
     """
     Response containing list of all projects.
@@ -9446,13 +9787,36 @@ class QdashApiSchemasAdminProjectListResponse(BaseModel):
 class StepId(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Step Id")]
     """
+    Optional name of this barrier in the plan, unique within the spec.
+    """
+
+
+class BarrierStep(BaseModel):
+    """
+    Wait until every earlier step finished on every target, however it ended, before any
+    later step starts. Without one, a target goes on as soon as its own inputs are ready.
+    """
+
+    model_config = ConfigDict(
+        extra="forbid",
+    )
+    type: Annotated[Literal["Barrier"], Field(title="Type")]
+    step_id: Annotated[StepId | None, Field(title="Step Id")] = None
+    """
+    Optional name of this barrier in the plan, unique within the spec.
+    """
+
+
+class StepId1(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Step Id")]
+    """
     Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice.
     """
 
 
 class ExecutionMode(StrEnum):
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.
     """
 
     parallel_by_round = "parallel_by_round"
@@ -9460,12 +9824,27 @@ class ExecutionMode(StrEnum):
     simultaneous_spectroscopy = "simultaneous_spectroscopy"
     sequential = "sequential"
     parallel_batch = "parallel_batch"
+    auto = "auto"
 
 
 class MaxParallelWorkers(RootModel[int]):
     root: Annotated[int, Field(ge=1, title="Max Parallel Workers")]
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+
+
+class Scheduler(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[a-z][a-z0-9]*(?:[-_][a-z0-9]+)*$", title="Scheduler")]
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+
+
+class MaxParallelOps(RootModel[int]):
+    root: Annotated[int, Field(ge=1, title="Max Parallel Ops")]
+    """
+    The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers.
     """
 
 
@@ -9478,7 +9857,7 @@ class BringUpStep(BaseModel):
         extra="forbid",
     )
     type: Annotated[Literal["BringUp"], Field(title="Type")]
-    step_id: Annotated[StepId | None, Field(title="Step Id")] = None
+    step_id: Annotated[StepId1 | None, Field(title="Step Id")] = None
     """
     Identifier of this step, unique within the spec; filters reference it. Defaults to the step's name. Set it when a spec runs the same step type twice.
     """
@@ -9490,7 +9869,7 @@ class BringUpStep(BaseModel):
         ExecutionMode.parallel_by_mux
     )
     """
-    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. Bring-up has no manual rounds.
+    How MUX targets run; explicit qubit targets run directly in parallel. parallel_by_mux (default): MUXes run in parallel and the qubits of one MUX run one after another. parallel_by_round: rounds of qubits from different MUXes. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. parallel_batch: every call must be a task with batch execution; MUXes run in box-atomic chunks, one worker process per chunk, and each call runs once over the chunk's MUXes. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_mux). Bring-up has no manual rounds.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
@@ -9501,6 +9880,22 @@ class BringUpStep(BaseModel):
     ] = None
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+    scheduler: Annotated[Scheduler | None, Field(title="Scheduler")] = None
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+    scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
+    """
+    Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    batch: Annotated[bool | None, Field(title="Batch")] = None
+    """
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    """
+    max_parallel_ops: Annotated[MaxParallelOps | None, Field(title="Max Parallel Ops")] = None
+    """
+    The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers.
     """
 
 
@@ -9537,7 +9932,7 @@ class CalibrationSpecTargets(BaseModel):
     """
 
 
-class StepId1(RootModel[str]):
+class StepId2(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Step Id")]
 
 
@@ -9550,7 +9945,7 @@ class ConfigureAllStep(BaseModel):
         extra="forbid",
     )
     type: Annotated[Literal["ConfigureAll"], Field(title="Type")]
-    step_id: Annotated[StepId1 | None, Field(title="Step Id")] = None
+    step_id: Annotated[StepId2 | None, Field(title="Step Id")] = None
     mux_ids: Annotated[list[int] | None, Field(title="Mux Ids")] = None
     """
     MUXes to configure; defaults to the targets' MUXes.
@@ -9578,6 +9973,8 @@ class CallId2(RootModel[str]):
 class FilterByMetricStep(BaseModel):
     """
     Keep only the qubits whose metric from the referenced step or call meets the threshold.
+
+    Decided qubit by qubit, as FilterByStatus is, on what this run measured.
     """
 
     model_config = ConfigDict(
@@ -9605,6 +10002,9 @@ class FilterByMetricStep(BaseModel):
 class FilterByStatusStep(BaseModel):
     """
     Keep only the qubits whose referenced step or call succeeded.
+
+    Each qubit is decided as soon as its own result is there; put a Barrier before or after
+    the filter to wait for every qubit.
     """
 
     model_config = ConfigDict(
@@ -9702,7 +10102,7 @@ class MetricScriptPanelConfig(BaseModel):
     """
 
 
-class StepId2(RootModel[str]):
+class StepId3(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Step Id")]
     """
     Identifier of this step, unique within the spec; filters reference it. Defaults to "one_qubit". Set it when a spec runs the same step type twice.
@@ -9711,7 +10111,7 @@ class StepId2(RootModel[str]):
 
 class ExecutionMode1(StrEnum):
     """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
+    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_round).
     """
 
     parallel_by_round = "parallel_by_round"
@@ -9720,6 +10120,7 @@ class ExecutionMode1(StrEnum):
     sequential = "sequential"
     parallel_batch = "parallel_batch"
     manual = "manual"
+    auto = "auto"
 
 
 class OneQubitStep(BaseModel):
@@ -9734,7 +10135,7 @@ class OneQubitStep(BaseModel):
         extra="forbid",
     )
     type: Annotated[Literal["OneQubit"], Field(title="Type")]
-    step_id: Annotated[StepId2 | None, Field(title="Step Id")] = None
+    step_id: Annotated[StepId3 | None, Field(title="Step Id")] = None
     """
     Identifier of this step, unique within the spec; filters reference it. Defaults to "one_qubit". Set it when a spec runs the same step type twice.
     """
@@ -9746,11 +10147,11 @@ class OneQubitStep(BaseModel):
         ExecutionMode1.parallel_by_round
     )
     """
-    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written.
+    Where and when the step's targets run; every target runs the step's full task list. parallel_by_round: the scheduler selects rounds of qubits from different MUXes and the next round starts after every qubit of the current round finishes. parallel_by_mux: MUXes run in parallel and the qubits of one MUX run one after another, each MUX advancing independently. sequential: one MUX and one qubit at a time. simultaneous_spectroscopy: experimental batch spectroscopy. manual: run the rounds listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 schedules the targets (the V1 step runtime runs parallel_by_round).
     """
     rounds: Annotated[list[list[str]] | None, Field(title="Rounds")] = None
     """
-    Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped.
+    Required with execution_mode manual, which listing them with the mode omitted or auto selects, and rejected otherwise: the rounds in run order, each a list of qubit IDs, e.g. [["0", "8"], ["1", "9"]]. The qubits of a round run in parallel and the next round starts after all of them finish. A qubit appears in one round only, the qubits of a round use different MUXes, and the rounds must name exactly the step's current qubits; nothing is regrouped, reordered or dropped.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
@@ -9761,6 +10162,22 @@ class OneQubitStep(BaseModel):
     ] = None
     """
     parallel_batch only: the most worker processes the step's MUX chunks run in. Unset uses the server's QDASH_MAX_PARALLEL_WORKERS, which also caps a larger value.
+    """
+    scheduler: Annotated[Scheduler | None, Field(title="Scheduler")] = None
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+    scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
+    """
+    Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    batch: Annotated[bool | None, Field(title="Batch")] = None
+    """
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    """
+    max_parallel_ops: Annotated[MaxParallelOps | None, Field(title="Max Parallel Ops")] = None
+    """
+    The most of the step's targets that run at once under Workflow Core V2. Omitted: as many as the hardware allows. Rejected with manual rounds and with max_parallel_workers.
     """
 
 
@@ -9792,7 +10209,7 @@ class TaskSettings(BaseModel):
     """
 
 
-class StepId3(RootModel[str]):
+class StepId4(RootModel[str]):
     root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Step Id")]
     """
     Identifier of this step, unique within the spec; filters reference it. Defaults to "two_qubit". Set it when a spec runs the same step type twice.
@@ -9801,21 +10218,29 @@ class StepId3(RootModel[str]):
 
 class ExecutionMode2(StrEnum):
     """
-    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
+    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).
     """
 
     automatic = "automatic"
     manual = "manual"
+    auto = "auto"
 
 
 class Round(RootModel[list[str]]):
     root: Annotated[list[str], Field(max_length=2, min_length=2)]
 
 
-class MaxParallelOps(RootModel[int]):
+class MaxParallelOps2(RootModel[int]):
     root: Annotated[int, Field(ge=1, le=100, title="Max Parallel Ops")]
     """
     Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
+    """
+
+
+class TargetsFrom(RootModel[str]):
+    root: Annotated[str, Field(pattern="^[a-z][a-z0-9_]{0,63}$", title="Targets From")]
+    """
+    step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds.
     """
 
 
@@ -9832,7 +10257,7 @@ class TwoQubitStep(BaseModel):
         extra="forbid",
     )
     type: Annotated[Literal["TwoQubit"], Field(title="Type")]
-    step_id: Annotated[StepId3 | None, Field(title="Step Id")] = None
+    step_id: Annotated[StepId4 | None, Field(title="Step Id")] = None
     """
     Identifier of this step, unique within the spec; filters reference it. Defaults to "two_qubit". Set it when a spec runs the same step type twice.
     """
@@ -9844,19 +10269,35 @@ class TwoQubitStep(BaseModel):
         ExecutionMode2.automatic
     )
     """
-    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written.
+    automatic (default): run an earlier GenerateCRSchedule schedule or generate one from the candidate qubits. manual: run the pairs listed in `rounds` exactly as written; listing `rounds` with the mode omitted or auto means manual. auto: Workflow Core V2 asks the step's target planner (the V1 step runtime runs automatic).
     """
     rounds: Annotated[list[list[Round]] | None, Field(title="Rounds")] = None
     """
     Required with execution_mode manual and rejected otherwise: the rounds in run order, each a list of directed [control, target] pairs, e.g. [[["0", "1"], ["4", "5"]], [["8", "9"]]]. Each pair must be a chip coupling in that direction, the pairs of a round may not share a qubit, a MUX or a modeled readout/control module, and both qubits of every pair must be current candidates. Rounds are never regrouped, reversed or split.
     """
-    max_parallel_ops: Annotated[MaxParallelOps | None, Field(title="Max Parallel Ops")] = None
+    max_parallel_ops: Annotated[MaxParallelOps2 | None, Field(title="Max Parallel Ops")] = None
     """
     Pairs per automatically generated CR group; omitted or null uses 10. Rejected with execution_mode manual unless omitted or null.
     """
     continue_on_failure: Annotated[bool, Field(title="Continue On Failure")] = False
     """
     Run a target's later calls after one of its calls fails. A call's on_failure overrides this for that call.
+    """
+    scheduler: Annotated[Scheduler | None, Field(title="Scheduler")] = None
+    """
+    Target planner of Workflow Core V2 that selects and ranks the step's targets, such as "qubex-cr" or "qubex-local-slot". Omitted: the backend's default planner, else every candidate as given. The V1 step runtime ignores it. Rejected with manual rounds.
+    """
+    scheduler_options: Annotated[dict[str, Any] | None, Field(title="Scheduler Options")] = None
+    """
+    Settings for the step's target planner, e.g. {"strict_phase_order": true}; what each planner reads is its own. Rejected with manual rounds.
+    """
+    batch: Annotated[bool | None, Field(title="Batch")] = None
+    """
+    Native batching of Workflow Core V2. Omitted: the backend decides. true: every call must run batched (a task with batch execution and no input overrides). false: each target runs in a hardware call of its own, while targets on independent hardware still run in parallel. true is rejected with sequential and with manual rounds; false with parallel_batch and simultaneous_spectroscopy, which batch by definition.
+    """
+    targets_from: Annotated[TargetsFrom | None, Field(title="Targets From")] = None
+    """
+    step_id of an earlier TwoQubit step whose planned couplings this step runs again, less those on qubits an earlier filter dropped (Workflow Core V2). Rejected with scheduler, scheduler_options and manual rounds.
     """
 
 
@@ -11617,6 +12058,25 @@ class ExecutionComparisonResponse(BaseModel):
     unchanged_count: Annotated[int, Field(title="Unchanged Count")]
 
 
+class ExecutionGraphResponse(BaseModel):
+    """
+    An execution's tasks aggregated into one node per planned call.
+
+    The size of the graph follows the plan, not the number of targets: 1,024 qubits running
+    four calls give four nodes. ``aggregated`` is true when a node stands for several tasks.
+    """
+
+    execution_id: Annotated[str, Field(title="Execution Id")]
+    total_tasks: Annotated[int, Field(title="Total Tasks")]
+    aggregated: Annotated[bool, Field(title="Aggregated")]
+    nodes: Annotated[list[ExecutionGraphNode], Field(title="Nodes")]
+    edges: Annotated[list[ExecutionGraphEdge], Field(title="Edges")]
+    tasks: Annotated[list[ExecutionGraphTask] | None, Field(title="Tasks")] = None
+    """
+    Lightweight per-task entries when include_tasks is true; empty otherwise.
+    """
+
+
 class ExecutionPlanRun(BaseModel):
     """
     One CalibrationSession.run call of the entrypoint.
@@ -12964,9 +13424,19 @@ class RunStepProgress(BaseModel):
     """
     One planned step of a run and how far its execution got.
 
-    Every step the run reaches, calibration or transform, has its own execution.
+    A calibration or filter step shares its execution with the steps around it; a transform has
+    its own.
     """
 
+    task_total: Annotated[int, Field(title="Task Total")] = 0
+    """
+    Tasks recorded so far, one per call and target
+    """
+    task_completed: Annotated[int, Field(title="Task Completed")] = 0
+    task_failed: Annotated[int, Field(title="Task Failed")] = 0
+    task_running: Annotated[int, Field(title="Task Running")] = 0
+    task_skipped: Annotated[int, Field(title="Task Skipped")] = 0
+    task_cancelled: Annotated[int, Field(title="Task Cancelled")] = 0
     index: Annotated[int, Field(title="Index")]
     """
     1-based position in the calibration spec
@@ -12974,35 +13444,40 @@ class RunStepProgress(BaseModel):
     name: Annotated[str, Field(title="Name")]
     step_id: Annotated[str | None, Field(title="Step Id")] = None
     """
-    Plan-scoped step id; null for transforms and older runs
+    Plan-scoped step id of a calibration step; null for others and older runs
     """
     key: Annotated[str, Field(title="Key")] = ""
     """
-    Identifier of this step occurrence in the plan: the step_id of a calibration step; a transform's name, suffixed with its index when the name repeats
+    Identifier of this step occurrence in the plan: the step_id of a calibration step; another step's name, suffixed with its index when the name repeats
     """
     type: Annotated[str, Field(title="Type")] = ""
     kind: Annotated[str, Field(title="Kind")] = "calibration"
     """
-    "calibration" or "transform"
+    "calibration" measures; "filter" decides which qubits go on; "barrier" makes every target wait; "transform" plans later targets, and in older runs also filtered
     """
     execution_id: Annotated[str | None, Field(title="Execution Id")] = None
     """
-    The step's own execution, once it has started
+    The execution that runs the step, once it has started
     """
     status: Annotated[str, Field(title="Status")]
     """
-    The execution status; "pending" before the step starts while the run may still reach it; "skipped" when the run ended without reaching it; "not_recorded" for a transform of a run recorded before transform steps had executions
+    The step's own status, from its tasks: "pending" before the first one; "running" (or "cancelling") until the execution that runs it ends; then "failed" if any task failed, "cancelled", "completed", or "skipped" when it ran no task. A filter or barrier, which runs none, is "completed" once it was passed. "not_recorded" for a transform of a run recorded before transform steps had executions
     """
     transform: TransformStepRecord | None = None
     """
     A transform step's recorded outcome: candidates kept and excluded with reasons, or the CR groups planned; null for calibration steps and unfinished transforms
     """
-    task_total: Annotated[int, Field(title="Task Total")] = 0
+    filter_result: FilterResultSummary | None = None
+    """
+    What a filter step decided; null until its execution's steps ended and for other steps
+    """
     task_finished: Annotated[int, Field(title="Task Finished")] = 0
-    task_failed: Annotated[int, Field(title="Task Failed")] = 0
+    """
+    Tasks that completed, failed, were cancelled, or were skipped
+    """
     figure_paths: Annotated[list[str] | None, Field(title="Figure Paths")] = None
     """
-    Figures of the step's finished tasks, in task order
+    Figures of the step's completed and failed tasks, in task order; empty when the request leaves figures out
     """
 
 
@@ -13583,6 +14058,63 @@ class UpdateAgentChatSessionRequest(BaseModel):
     messages: Annotated[list[AgentChatMessageSchema] | None, Field(title="Messages")] = None
 
 
+class WorkflowOverviewSegment(BaseModel):
+    """
+    Consecutive steps scheduled together, or one barrier step.
+
+    Filters and ``Barrier`` steps belong to the segment of the steps around them. Every earlier
+    segment ends before a later one starts.
+    """
+
+    segment_id: Annotated[str, Field(title="Segment Id")]
+    """
+    Prefixed with "call-<n>:" when the run made several session.run() calls
+    """
+    call_index: Annotated[int | None, Field(title="Call Index")] = None
+    """
+    1-based session.run() call it belongs to; null when the run made one
+    """
+    kind: Annotated[Kind10, Field(title="Kind")]
+    barrier_reason: Annotated[BarrierReason, Field(title="Barrier Reason")]
+    """
+    none for a calibration segment
+    """
+    boundary: Annotated[Boundary1 | None, Field(title="Boundary")] = None
+    """
+    Why a calibration segment waits for the one before it: planning when its first step picks its targets from every earlier result. Known before the segment starts only when the step names its scheduler
+    """
+    execution_id: Annotated[str | None, Field(title="Execution Id")] = None
+    """
+    The segment's own execution, once it has started
+    """
+    status: Annotated[str, Field(title="Status")]
+    """
+    The execution's status; pending before the segment starts, and skipped when the run ended without reaching it
+    """
+    steps: Annotated[list[WorkflowOverviewStep], Field(title="Steps")]
+    skipped_runs: SkippedRunsSummary | None = None
+    """
+    Null until the segment ended, and for a barrier
+    """
+    backend_change: BackendChangeSummary | None = None
+    """
+    For a hardware-mode barrier
+    """
+
+
+class WorkflowRunOverview(BaseModel):
+    """
+    The planned workflow of one run, built from the exact spec, or specs, it ran.
+    """
+
+    spec_digest: Annotated[str | None, Field(title="Spec Digest")] = None
+    """
+    Digest of the run's spec; null when it ran several
+    """
+    segments: Annotated[list[WorkflowOverviewSegment], Field(title="Segments")]
+    edges: Annotated[list[WorkflowOverviewEdge], Field(title="Edges")]
+
+
 class QdashApiSchemasAdminMemberListResponse(BaseModel):
     """
     Response containing list of project members.
@@ -13618,7 +14150,7 @@ class CalibrationSpec(BaseModel):
     model_config = ConfigDict(
         extra="forbid",
     )
-    spec_version: Annotated[Literal[3], Field(title="Spec Version")]
+    spec_version: Annotated[Literal[4], Field(title="Spec Version")]
     """
     Spec format version. Older versions are rejected with a description of the changes; QDash does not convert them.
     """
@@ -13635,6 +14167,7 @@ class CalibrationSpec(BaseModel):
                 | OneQubitStep
                 | FilterByStatusStep
                 | FilterByMetricStep
+                | BarrierStep
                 | GenerateCRScheduleStep
                 | TwoQubitStep,
                 Field(discriminator="type"),
@@ -14690,11 +15223,11 @@ class ResolvedCalibrationStep(BaseModel):
     """
     kind: Annotated[Kind7, Field(title="Kind")]
     """
-    "calibration" runs hardware; "transform" only filters.
+    "calibration" runs hardware; "filter" decides which qubits go on, each on its own; "barrier" makes every target wait; "transform" plans the targets of later steps.
     """
     tasks: Annotated[list[str], Field(title="Tasks")]
     """
-    Task names in call order, with repeats; empty for transforms.
+    Task names in call order, with repeats; empty for other kinds.
     """
     calls: Annotated[list[ResolvedTaskCall] | None, Field(title="Calls")] = None
     """
@@ -15064,6 +15597,10 @@ class CalibrationRunStateResponse(BaseModel):
     """
     When this read decided flow_status
     """
+    workflow_overview: WorkflowRunOverview | None = None
+    """
+    The run's planned segments, steps, and barriers from the spec it was launched with or, for a Python flow, those its session.run() calls recorded, each with its execution once started; null for a run that recorded no spec and for one recorded before segments, for which run_progress lists the steps
+    """
 
 
 class CalibrationSessionDetailResponse(BaseModel):
@@ -15324,6 +15861,9 @@ class ExecutionResponseDetail(BaseModel):
     end_at: Annotated[AwareDatetime | None, Field(title="End At")] = None
     elapsed_time: Annotated[timedelta | None, Field(title="Elapsed Time")] = None
     task: Annotated[list[Task], Field(title="Task")]
+    """
+    Tasks of the execution, oldest first; empty when include_tasks is false
+    """
     note: Annotated[dict[str, Any], Field(title="Note")]
     tags: Annotated[list[str], Field(title="Tags")] = []
     chip_id: Annotated[str, Field(title="Chip Id")] = ""

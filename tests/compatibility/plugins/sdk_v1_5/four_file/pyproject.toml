@@ -1,0 +1,19 @@
+# FROZEN FIXTURE for qdash-plugin-sdk API 1.5.0: the smallest backend plugin, in four files.
+# From QDash it imports only qdash.plugin_sdk; never rewrite it to fit a core change.
+[project]
+name = "qdash-four-file-lab"
+version = "0.1.0"
+description = "A simulated lab backend and one calibration task, in four files"
+requires-python = ">=3.11,<3.14"
+dependencies = ["qdash-plugin-sdk", "typing-extensions>=4.6.0"]
+
+# The entry point name is the plugin id; QDash loads the PluginSpec it names.
+[project.entry-points."qdash.plugins"]
+four-file-lab = "four_file_lab.plugin:PLUGIN"
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["four_file_lab"]

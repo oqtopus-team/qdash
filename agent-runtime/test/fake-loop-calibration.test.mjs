@@ -7,6 +7,7 @@
  */
 
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import { createServer } from "node:http";
 import { test } from "node:test";
 
@@ -59,7 +60,7 @@ const context = ({ calibrationSessions = [], approved = {}, plan = scenario.appr
   approvedCounts: approved,
 });
 const spec = (overrides = {}) => ({
-  spec_version: 3,
+  spec_version: 4,
   name: "t1",
   targets: { qids: ["4"] },
   steps: [{ type: "OneQubit", tasks: [{ name: "CheckT1" }] }],
@@ -172,7 +173,7 @@ test("a calibration run is approved only within the disposable qubit, the planne
     "too many calls": runArgs({
       spec: spec({ steps: [{ type: "OneQubit", tasks: ["CheckT1", "CheckT1", "CheckT1"] }] }),
     }),
-    "a transform step": runArgs({
+    "a filter step": runArgs({
       spec: spec({ steps: [{ type: "OneQubit", tasks: ["CheckT1"] }, { type: "FilterByStatus" }] }),
     }),
     "no steps": runArgs({ spec: spec({ steps: [] }) }),
@@ -585,6 +586,12 @@ test("the manual baseline posts a sessionless, originless calibration run and on
     assert.equal(fake.requests[0].url, "/calibration-runs/execute");
     assert.deepEqual(Object.keys(body).sort(), ["chip_id", "spec"]);
     assert.deepEqual(body.spec.targets, { qids: ["4"] });
+    // The API refuses a spec of any other version than the one its schema names.
+    const openapi = JSON.parse(
+      await readFile(new URL("../../docs/oas/openapi.json", import.meta.url), "utf8"),
+    );
+    const { spec_version } = openapi.components.schemas.CalibrationSpec.properties;
+    assert.equal(body.spec.spec_version, spec_version.const);
     // The baseline stays inside what the scenario itself may run.
     assert.equal(
       decideApproval(
@@ -625,7 +632,7 @@ const filterStep = (index, extra = {}) => ({
   index,
   type: "FilterByStatus",
   name: `filter-${index}`,
-  kind: "transform",
+  kind: "filter",
   tasks: [],
   calls: [],
   reference: { step: "step-1" },
@@ -647,12 +654,12 @@ const storedPlan = ({
   review_version: 1,
   review_digest: DIGEST,
   spec: {
-    spec_version: 3,
+    spec_version: 4,
     name: "coherence",
     targets: specTargets,
     steps: steps.map((step) =>
-      step.kind === "transform"
-        ? { type: step.type, step: "step-1" }
+      step.kind !== "calibration"
+        ? { type: step.type, ...(step.reference ?? {}) }
         : {
             type: step.type,
             step_id: step.name,
@@ -728,9 +735,13 @@ test("the stored-plan scenario asks for a stored plan run by reference and names
 test("a run of a stored plan is approved when the plan QDash keeps and the dialog shows stay in scope", async () => {
   const ok = await decidePlan();
   assert.equal(ok.approve, true, ok.reason);
-  // A filter resolves to no call and runs no task; its resolution is known, so it is allowed.
+  // A filter and a barrier resolve to no call and run no task, which is known, so they are allowed.
   const filtered = storedPlan({
-    steps: [resolvedStep(1, ["CheckT1", "CheckT2Echo"]), filterStep(2)],
+    steps: [
+      resolvedStep(1, ["CheckT1", "CheckT2Echo"]),
+      filterStep(2),
+      filterStep(3, { type: "Barrier", name: "barrier", kind: "barrier", reference: null }),
+    ],
   });
   assert.equal((await decidePlan({ stored: filtered })).approve, true);
   // The calibration session approval is the purpose scenario's.
@@ -774,7 +785,7 @@ const REFUSAL_REASONS = {
   "a task count above the budget": "the calibration run may make at most 2 task call(s)",
   "a calibration step without calls":
     "every calibration step of the stored plan must resolve to task calls",
-  "a transform step with calls": "a transform step of the stored plan resolves to task calls",
+  "a filter step with calls": "a filter step of the stored plan resolves to task calls",
   "no resolved steps": "the stored plan has no resolved steps",
   "spec and resolved steps disagree": "the stored plan's resolved steps do not match its spec",
   "a dialog without the plan":
@@ -829,7 +840,7 @@ test("a run of a stored plan is declined outside the target, tasks, budget, sess
     "a calibration step without calls": {
       stored: storedPlan({ steps: [resolvedStep(1, ["CheckT1"]), resolvedStep(2, [])] }),
     },
-    "a transform step with calls": {
+    "a filter step with calls": {
       stored: storedPlan({
         steps: [
           resolvedStep(1, ["CheckT1"]),

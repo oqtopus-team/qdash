@@ -22,7 +22,7 @@ from qdash.common.config import topology as topology_config
 from qdash.common.config.topology import load_topology
 from qdash.common.utils.datetime import now
 from qdash.datamodel.calibration_plan import APPROVED_PLAN_CONTRACT_KEY, review_digest
-from qdash.datamodel.calibration_spec import SPEC_V3_CHANGES
+from qdash.datamodel.calibration_spec import spec_changes
 from qdash.dbmodel.calibration.calibration_plan import CalibrationPlanDocument
 from qdash.dbmodel.calibration.calibration_session import CalibrationSessionDocument
 from qdash.dbmodel.calibration.run import RunDocument
@@ -285,15 +285,16 @@ class TestCreate:
         "change",
         [
             {"spec_version": 2},
+            {"spec_version": 3},
             {"steps": [{"type": "OneQubitCheck"}]},
         ],
-        ids=["version-2", "removed-step-type"],
+        ids=["version-2", "version-3", "removed-step-type"],
     )
     def test_legacy_spec_stores_nothing(self, test_client, change):
         response = _create(test_client, {**good_spec(), **change})
         assert response.status_code == 422, response.text
         problems = response.json()["detail"]["problems"]
-        assert problems[-1] == {"path": "spec_version", "message": SPEC_V3_CHANGES}
+        assert problems[-1] == {"path": "spec_version", "message": spec_changes(change)}
         assert CalibrationPlanDocument.find_all().count() == 0
 
     def test_oversized_spec_stores_nothing(self, test_client):

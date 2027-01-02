@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, ClassVar
 
 from typing_extensions import override
 
-from qdash.plugin_sdk import BackendCapability, BaseBackend
+from qdash.plugin_sdk import BackendCapability, BaseBackend, BatchCapability
 from qdash_qubex.backend.configuration_mode import session_configuration_mode
 from qdash_qubex.backend.params_updater import QubexParamsUpdater
 from qdash_qubex.backend.runtime import session_qubits
@@ -34,6 +34,11 @@ class QubexEmulatorBackend(BaseBackend):
     capabilities: ClassVar[tuple[BackendCapability, ...]] = (
         QubexEmulatorWiring(),
         QubexEmulatorSessionMode(),
+        # The Qubex tasks' batch runners, bounded as on Qubex hardware; a step batches only
+        # with ``batch=true``.
+        BatchCapability(
+            max_one_qubit_batch=16, max_two_qubit_batch=8, auto_batch_modes=frozenset()
+        ),
     )
 
     def __init__(self, config: Mapping[str, Any]) -> None:
@@ -101,8 +106,7 @@ class QubexEmulatorBackend(BaseBackend):
     def get_capabilities(self) -> tuple[BackendCapability, ...]:
         """The class-level capabilities plus parameter files and fault checks of this session."""
         return (
-            QubexEmulatorWiring(),
-            QubexEmulatorSessionMode(),
+            *self.capabilities,
             QubexEmulatorParamsFiles(backend=self),
             QubexEmulatorValidationFaults(chip_id=self._config.get("chip_id", "64Q")),
         )

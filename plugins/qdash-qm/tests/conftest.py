@@ -9,6 +9,8 @@ import pytest
 if TYPE_CHECKING:
     from fake_runner import FakeCluster
 
+    from qdash_qm.backend import QMBackend
+
 # Workflow entry points connect to MongoDB unless ENV=test, as in QDash's own tests.
 os.environ["ENV"] = "test"
 
@@ -56,25 +58,30 @@ def cluster() -> FakeCluster:
     return FakeCluster()
 
 
-@pytest.fixture
-def make_backend(cluster):
+def build_backend(cluster: FakeCluster, **backend_options: object) -> QMBackend:
+    """Return a ``QMBackend`` on ``cluster``'s offline runner; also usable outside pytest."""
     from fake_runner import FakeQMRunner
 
     from qdash_qm.backend import QMBackend
 
+    options: dict[str, object] = {
+        "host": "127.0.0.1",
+        "cluster_name": "lab_cluster",
+        "quam_state": copy.deepcopy(QUAM_STATE),
+        "quam_wiring": copy.deepcopy(QUAM_WIRING),
+        "lock_timeout_s": 5.0,
+        "poll_interval_s": 0.01,
+    }
+    options.update(backend_options)
+    return QMBackend(
+        {"chip_id": "qm-chip", "project_id": "p", "backend_options": options},
+        runner_factory=lambda opts, state: FakeQMRunner(cluster, opts, state),
+    )
+
+
+@pytest.fixture
+def make_backend(cluster):
     def factory(**backend_options: object):
-        options: dict[str, object] = {
-            "host": "127.0.0.1",
-            "cluster_name": "lab_cluster",
-            "quam_state": copy.deepcopy(QUAM_STATE),
-            "quam_wiring": copy.deepcopy(QUAM_WIRING),
-            "lock_timeout_s": 5.0,
-            "poll_interval_s": 0.01,
-        }
-        options.update(backend_options)
-        return QMBackend(
-            {"chip_id": "qm-chip", "project_id": "p", "backend_options": options},
-            runner_factory=lambda opts, state: FakeQMRunner(cluster, opts, state),
-        )
+        return build_backend(cluster, **backend_options)
 
     return factory

@@ -90,7 +90,7 @@ export function filesTreeSourceGuidance(path: string): string {
     "",
     "- qdash_list_source_roots {} lists the readable source roots.",
     `- qdash_search_source ${JSON.stringify(searchSourceArguments(path))} lists file paths (narrow query to a file name).`,
-    '- qdash_read_source reads one file, for example {"path":"qdash/workflow/engine/task/runner.py"}.',
+    '- qdash_read_source reads one file, for example {"path":"qdash/workflow/execution/task/runner.py"}.',
   ].join("\n");
 }
 

@@ -12,9 +12,9 @@ import pytest
 from qdash.api.lib.flow_metadata import declared_session_name
 from qdash.api.services.flow.validation import validate_flow_code
 from qdash.calibration import BringUp
-from qdash.datamodel.calibration_spec import BringUpStep
-from qdash.workflow.service._internal.spec_builder import build_step
-from qdash.workflow.service.steps.bringup import BringUp as RuntimeBringUp
+from qdash.datamodel.calibration_spec import BringUpStep, step_name
+from qdash.workflow.service.barriers.bringup import BringUp as RuntimeBringUp
+from qdash.workflow.service.spec_conversion import build_barrier_step
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -53,12 +53,12 @@ def test_bringupv3_builds_a_single_batch_step(
         else flow(username="alice", chip_id="144Q", mux_ids=muxes, max_parallel_workers=value)
     )
 
-    assert [step.name for step in result["steps"]] == ["configure_all", "bringup_batch"]
+    assert [step_name(step) for step in result["steps"]] == ["configure_all", "bringup_batch"]
     _, batch = result["steps"]
-    assert isinstance(batch, RuntimeBringUp)
+    assert isinstance(batch, BringUpStep)
     assert batch.execution_mode == "parallel_batch"
     assert batch.max_parallel_workers == value
-    assert [call.name for call in batch.tasks] == [
+    assert [call.name for call in batch.tasks or ()] == [
         "CheckResonatorSpectroscopy",
         "CheckResonatorQubitMapping",
         "CheckQubitSpectroscopy",
@@ -104,13 +104,13 @@ def test_max_parallel_workers_round_trips_through_the_pipeline_spec() -> None:
         "max_parallel_workers": 16,
     }
     step = BringUpStep.model_validate(spec)
-    built = build_step(step)
+    built = build_barrier_step(step)
     assert isinstance(built, RuntimeBringUp)
     assert built.max_parallel_workers == 16
     # Unset is omitted from dumps so existing specs keep their plan digest.
     unset = BringUpStep.model_validate({"type": "BringUp", "execution_mode": "parallel_batch"})
     assert "max_parallel_workers" not in unset.model_dump(mode="json")
-    built_unset = build_step(unset)
+    built_unset = build_barrier_step(unset)
     assert isinstance(built_unset, RuntimeBringUp)
     assert built_unset.max_parallel_workers is None
     default = BringUpStep.model_validate({"type": "BringUp"})
@@ -164,9 +164,7 @@ def test_bringupv3_is_listed_as_an_experimental_template() -> None:
 
 def test_bringupv3_batch_tasks_pass_the_parallel_batch_preflight() -> None:
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.execution.mux_execution import (
-        parallel_batch_preflight_problems,
-    )
+    from qdash.workflow.execution.barriers.mux_execution import parallel_batch_preflight_problems
 
     plan = StepCalls(
         step_id="bringup_batch",
@@ -191,7 +189,7 @@ def test_bringupv3_batch_step_runs_resonator_tasks_per_mux_and_qubit_tasks_per_q
     from unittest.mock import MagicMock
 
     from qdash.datamodel.task_call import StepCalls, normalize_calls
-    from qdash.workflow.service._internal.execution.mux_execution import cross_mux_batch_call_ids
+    from qdash.workflow.execution.barriers.mux_execution import cross_mux_batch_call_ids
 
     plan = StepCalls(
         step_id="bringup_batch",

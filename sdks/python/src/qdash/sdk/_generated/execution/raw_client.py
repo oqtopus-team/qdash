@@ -26,6 +26,7 @@ from ..types.cancel_execution_response import CancelExecutionResponse
 from ..types.detail import Detail
 from ..types.execution_activity_response import ExecutionActivityResponse
 from ..types.execution_availability_response import ExecutionAvailabilityResponse
+from ..types.execution_graph_response import ExecutionGraphResponse
 from ..types.execution_lock_status_response import ExecutionLockStatusResponse
 from ..types.execution_response_detail import ExecutionResponseDetail
 from ..types.execution_triage_response import ExecutionTriageResponse
@@ -901,7 +902,12 @@ class RawExecutionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     def get_execution(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_tasks: typing.Optional[bool] = None,
+        include_run_progress: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> HttpResponse[ExecutionResponseDetail]:
         """
         Return the execution detail by its ID.
@@ -914,6 +920,10 @@ class RawExecutionClient:
             Project context with user and project information
         execution_service : ExecutionService
             Service for execution operations
+        include_tasks : bool
+            Whether to read and return the execution's task results
+        include_run_progress : bool
+            Whether to read and return the progress of the execution's run
 
         Returns
         -------
@@ -923,6 +933,12 @@ class RawExecutionClient:
         Parameters
         ----------
         execution_id : str
+
+        include_tasks : typing.Optional[bool]
+            Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.
+
+        include_run_progress : typing.Optional[bool]
+            Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -935,6 +951,10 @@ class RawExecutionClient:
         _response = self._client_wrapper.httpx_client.request(
             f"executions/{quote_path_param(execution_id)}",
             method="GET",
+            params={
+                "include_tasks": include_tasks,
+                "include_run_progress": include_run_progress,
+            },
             request_options=request_options,
         )
         try:
@@ -947,6 +967,89 @@ class RawExecutionClient:
                     ),
                 )
                 return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    def get_execution_graph(
+        self,
+        execution_id: str,
+        *,
+        include_qids: typing.Optional[bool] = None,
+        include_tasks: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> HttpResponse[ExecutionGraphResponse]:
+        """
+        Return the execution's tasks as one node per planned call, with their status counts.
+
+        The graph's size follows the plan rather than the number of targets, so a run on
+        1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+        of the execution it created.
+
+        Parameters
+        ----------
+        execution_id : str
+
+        include_qids : typing.Optional[bool]
+            Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.
+
+        include_tasks : typing.Optional[bool]
+            Include lightweight per-task entries for per-target matrix rendering in the DAG.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        HttpResponse[ExecutionGraphResponse]
+            Successful Response
+        """
+        _response = self._client_wrapper.httpx_client.request(
+            f"executions/{quote_path_param(execution_id)}/graph",
+            method="GET",
+            params={
+                "include_qids": include_qids,
+                "include_tasks": include_tasks,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ExecutionGraphResponse,
+                    parse_obj_as(
+                        type_=ExecutionGraphResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return HttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),
@@ -2110,7 +2213,12 @@ class AsyncRawExecutionClient:
         raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
 
     async def get_execution(
-        self, execution_id: str, *, request_options: typing.Optional[RequestOptions] = None
+        self,
+        execution_id: str,
+        *,
+        include_tasks: typing.Optional[bool] = None,
+        include_run_progress: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
     ) -> AsyncHttpResponse[ExecutionResponseDetail]:
         """
         Return the execution detail by its ID.
@@ -2123,6 +2231,10 @@ class AsyncRawExecutionClient:
             Project context with user and project information
         execution_service : ExecutionService
             Service for execution operations
+        include_tasks : bool
+            Whether to read and return the execution's task results
+        include_run_progress : bool
+            Whether to read and return the progress of the execution's run
 
         Returns
         -------
@@ -2132,6 +2244,12 @@ class AsyncRawExecutionClient:
         Parameters
         ----------
         execution_id : str
+
+        include_tasks : typing.Optional[bool]
+            Include every task result of the execution. When false, they are not read and task is empty; the other fields are unchanged.
+
+        include_run_progress : typing.Optional[bool]
+            Include the progress of the whole run the execution is a step of. When false, the task results of the run's steps are not read and run_progress is null.
 
         request_options : typing.Optional[RequestOptions]
             Request-specific configuration.
@@ -2144,6 +2262,10 @@ class AsyncRawExecutionClient:
         _response = await self._client_wrapper.httpx_client.request(
             f"executions/{quote_path_param(execution_id)}",
             method="GET",
+            params={
+                "include_tasks": include_tasks,
+                "include_run_progress": include_run_progress,
+            },
             request_options=request_options,
         )
         try:
@@ -2156,6 +2278,89 @@ class AsyncRawExecutionClient:
                     ),
                 )
                 return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 422:
+                raise UnprocessableEntityError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
+            _response_json = _response.json()
+        except JSONDecodeError:
+            raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response.text)
+        except ValidationError as e:
+            raise ParsingError(
+                status_code=_response.status_code, headers=dict(_response.headers), body=_response.json(), cause=e
+            )
+        raise ApiError(status_code=_response.status_code, headers=dict(_response.headers), body=_response_json)
+
+    async def get_execution_graph(
+        self,
+        execution_id: str,
+        *,
+        include_qids: typing.Optional[bool] = None,
+        include_tasks: typing.Optional[bool] = None,
+        request_options: typing.Optional[RequestOptions] = None,
+    ) -> AsyncHttpResponse[ExecutionGraphResponse]:
+        """
+        Return the execution's tasks as one node per planned call, with their status counts.
+
+        The graph's size follows the plan rather than the number of targets, so a run on
+        1,024 qubits stays a handful of nodes. A Prefect flow-run ID is accepted as an alias
+        of the execution it created.
+
+        Parameters
+        ----------
+        execution_id : str
+
+        include_qids : typing.Optional[bool]
+            Include every target in each node's qids. When false, qids is empty; qid_count and sample_qids are always set.
+
+        include_tasks : typing.Optional[bool]
+            Include lightweight per-task entries for per-target matrix rendering in the DAG.
+
+        request_options : typing.Optional[RequestOptions]
+            Request-specific configuration.
+
+        Returns
+        -------
+        AsyncHttpResponse[ExecutionGraphResponse]
+            Successful Response
+        """
+        _response = await self._client_wrapper.httpx_client.request(
+            f"executions/{quote_path_param(execution_id)}/graph",
+            method="GET",
+            params={
+                "include_qids": include_qids,
+                "include_tasks": include_tasks,
+            },
+            request_options=request_options,
+        )
+        try:
+            if 200 <= _response.status_code < 300:
+                _data = typing.cast(
+                    ExecutionGraphResponse,
+                    parse_obj_as(
+                        type_=ExecutionGraphResponse,  # type: ignore
+                        object_=_response.json(),
+                    ),
+                )
+                return AsyncHttpResponse(response=_response, data=_data)
+            if _response.status_code == 404:
+                raise NotFoundError(
+                    headers=dict(_response.headers),
+                    body=typing.cast(
+                        typing.Any,
+                        parse_obj_as(
+                            type_=typing.Any,  # type: ignore
+                            object_=_response.json(),
+                        ),
+                    ),
+                )
             if _response.status_code == 422:
                 raise UnprocessableEntityError(
                     headers=dict(_response.headers),

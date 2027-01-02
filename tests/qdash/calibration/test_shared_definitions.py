@@ -27,7 +27,7 @@ from qdash.datamodel import calibration_spec as server
 from qdash.datamodel import sweep as server_sweep
 from qdash.datamodel.task_call import TaskCall as WorkerTaskCall
 from qdash.workflow import sweep as workflow_sweep
-from qdash.workflow.service._internal.definitions import runtime_steps
+from qdash.workflow.service.spec_conversion import validated_steps
 from tests.qdash.workflow.calibration_session_fake import install_fake_session
 from tests.qdash.workflow.template_modules import import_template
 
@@ -37,6 +37,7 @@ SERVER_STEPS: dict[str, type[BaseModel]] = {
     "OneQubit": server.OneQubitStep,
     "FilterByStatus": server.FilterByStatusStep,
     "FilterByMetric": server.FilterByMetricStep,
+    "Barrier": server.BarrierStep,
     "GenerateCRSchedule": server.GenerateCRScheduleStep,
     "TwoQubit": server.TwoQubitStep,
 }
@@ -127,16 +128,10 @@ def test_the_sdk_json_and_the_worker_conversion_agree() -> None:
         "tasks": [{"name": "Configure"}, {"name": "CheckRabi"}],
     }
     adapter: TypeAdapter[Any] = TypeAdapter(server.CalibrationSpecStep)
-    worker = runtime_steps(EXAMPLES)
-    from qdash.workflow.service._internal.spec_builder import build_step
-
-    for sent, server_step, built in zip(spec["steps"], parsed.steps, worker, strict=True):
-        from_sdk = build_step(adapter.validate_python(sent))
-        assert type(from_sdk) is type(built)
-        assert from_sdk == built, server_step.type
-        assert server_step.model_dump(mode="json") == adapter.validate_python(sent).model_dump(
-            mode="json"
-        )
+    worker = validated_steps(EXAMPLES)
+    for sent, server_step, converted in zip(spec["steps"], parsed.steps, worker, strict=True):
+        assert adapter.validate_python(sent) == converted, server_step.type
+        assert server_step.model_dump(mode="json") == converted.model_dump(mode="json")
 
 
 TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
@@ -155,7 +150,6 @@ TEMPLATES: dict[str, tuple[str, dict[str, Any]]] = {
     "fine_one": ("fine_one", {"mux_ids": [0]}),
     "full_calibration": ("full_calibration", {"mux_ids": [0]}),
     "one_qubit": ("one_qubit", {"mux_ids": [0]}),
-    "one_qubit_batch": ("one_qubit_batch", {"mux_ids": [0]}),
     "qubit_health_check": ("qubit_health_check", {"mux_ids": [0]}),
     "simple": ("simple_calibration", {"mux_ids": [0]}),
     "two_qubit": ("two_qubit", {"qids": ["0", "1"]}),

@@ -3,9 +3,10 @@
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from qdash.datamodel.field_types import ElapsedTime
+from qdash.datamodel.graph_node_id import parse_graph_node_id
 from qdash.datamodel.task import TaskResultInputParameter, TaskResultOutputParameter
 from qdash.datamodel.task_invocation import TaskInvocation
 from qdash.plugin_sdk import ParameterModel, TaskWarning
@@ -203,6 +204,21 @@ class TaskResultFilterParams(BaseModel):
     call_id: str | None = Field(
         default=None, description="Planned call id filter (invocation.call_id)"
     )
+    graph_node_id: str | None = Field(
+        default=None,
+        description=(
+            "Execution graph node filter: the ``node_id`` of a node of "
+            "GET /executions/{execution_id}/graph. Selects exactly the results that node "
+            "counts, which step_id, call_id and task_name cannot when some of them are absent"
+        ),
+    )
+
+    @field_validator("graph_node_id")
+    @classmethod
+    def _names_a_graph_node(cls, value: str | None) -> str | None:
+        if value is not None:
+            parse_graph_node_id(value)
+        return value
 
 
 class TaskResultPaginationParams(BaseModel):

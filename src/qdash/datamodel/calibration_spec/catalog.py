@@ -14,6 +14,7 @@ from qdash.common.manual_rounds import (
 )
 from qdash.datamodel.calibration_spec.defaults import BRINGUP_TASKS, configure_all_call
 from qdash.datamodel.calibration_spec.steps import (
+    BarrierStep,
     CalibrationSpecStep,
     ConfigureAllStep,
     FilterByMetricStep,
@@ -22,8 +23,10 @@ from qdash.datamodel.calibration_spec.steps import (
 from qdash.datamodel.task_call import TaskCall, normalize_calls
 
 TaskScope = Literal["qubit", "coupling"]
-CalibrationSpecStepKind = Literal["calibration", "transform"]
-"""Whether a step runs hardware (calibration) or only filters its targets (transform)."""
+CalibrationSpecStepKind = Literal["calibration", "filter", "transform", "barrier"]
+"""What a step does: run tasks (calibration), let only the qubits that meet a condition go on
+(filter), plan later steps' targets (transform), or only wait for the steps before it
+(barrier)."""
 
 
 class StepCatalogEntry(BaseModel):
@@ -49,7 +52,7 @@ class StepCatalogEntry(BaseModel):
     )
 
 
-# Keys every run starts with, as in ``StepSequence._validate``.
+# Keys every run starts with, before its first step.
 INITIAL_CONTEXT_KEYS: frozenset[str] = frozenset({"candidate_qids", "candidate_couplings"})
 
 BRINGUP_METRICS: tuple[str, ...] = (
@@ -91,18 +94,24 @@ STEP_CATALOG: dict[str, StepCatalogEntry] = {
         ),
         StepCatalogEntry(
             type="FilterByStatus",
-            kind="transform",
+            kind="filter",
             name="filter_by_status",
             description="Keep the qubits whose referenced step or call succeeded.",
             provides=frozenset({"candidate_qids"}),
         ),
         StepCatalogEntry(
             type="FilterByMetric",
-            kind="transform",
+            kind="filter",
             name="filter_by_metric",
             description="Keep the qubits whose metric from the referenced step or call meets a "
             "threshold.",
             provides=frozenset({"candidate_qids"}),
+        ),
+        StepCatalogEntry(
+            type="Barrier",
+            kind="barrier",
+            name="barrier",
+            description="Wait until every earlier step finished on every target.",
         ),
         StepCatalogEntry(
             type="GenerateCRSchedule",
@@ -130,11 +139,16 @@ def step_name(step: CalibrationSpecStep) -> str:
     if isinstance(step, FilterByMetricStep):
         return f"filter_by_{step.metric}"
     own = getattr(step, "step_id", None)
-    return str(own) if own else STEP_CATALOG[step.type].name
+    # An explicit step_id is kept as given, even "", so validation rejects it instead of
+    # falling back to the default name.
+    return STEP_CATALOG[step.type].name if own is None else str(own)
 
 
 def step_id(step: CalibrationSpecStep) -> str | None:
-    """The plan-scoped identifier of a calibration step; None for transforms."""
+    """The plan-scoped identifier of a calibration step, or the one a barrier was given; None
+    for any other step. A barrier without one stays unnamed, so a spec may repeat it."""
+    if isinstance(step, BarrierStep):
+        return step.step_id
     if STEP_CATALOG[step.type].kind != "calibration":
         return None
     return step_name(step)

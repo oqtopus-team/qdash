@@ -208,3 +208,8 @@ export function useAuth() {
   }
   return context;
 }
+
+/** The session, or undefined outside an `AuthProvider`, as in a unit test of one view. */
+export function useAuthOptional(): AuthContextType | undefined {
+  return useContext(AuthContext);
+}

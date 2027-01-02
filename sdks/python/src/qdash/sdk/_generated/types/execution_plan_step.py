@@ -6,6 +6,7 @@ import pydantic
 from ..core.pydantic_utilities import UniversalBaseModel
 from .execution_plan_issue import ExecutionPlanIssue
 from .execution_plan_round import ExecutionPlanRound
+from .execution_plan_step_boundary import ExecutionPlanStepBoundary
 from .execution_plan_step_schedule import ExecutionPlanStepSchedule
 from .execution_plan_step_scope import ExecutionPlanStepScope
 
@@ -36,6 +37,16 @@ class ExecutionPlanStep(UniversalBaseModel):
     """
 
     execution_mode: typing.Optional[str] = None
+    scheduler: typing.Optional[str] = pydantic.Field(default=None)
+    """
+    Target planner a TwoQubit step names; null when it names none, and the backend's default picks the pairs
+    """
+
+    boundary: typing.Optional[ExecutionPlanStepBoundary] = pydantic.Field(default=None)
+    """
+    Why every target waits before this step: planning when its planner picks the pairs from every earlier result. Null also when the step names no planner, which only the worker knows
+    """
+
     schedule: ExecutionPlanStepSchedule = pydantic.Field()
     """
     manual: the exact rounds of the source, checked before execution. automatic: groups are formed by the scheduler at run time. none: the step does not schedule targets.

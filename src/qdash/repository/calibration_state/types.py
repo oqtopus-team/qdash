@@ -10,7 +10,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 from dataclasses import dataclass, field
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Any, Literal, Protocol, runtime_checkable
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -111,6 +111,13 @@ class CalibrationWriteOptions:
     expected_parameters
         Compare-and-set guard: the write applies only while each named parameter is still
         stored exactly as given (or still absent), and otherwise writes nothing.
+    expected_revisions
+        Compare-and-set guard on each named parameter's ``data_revisions`` entry (0 for
+        none), checked together with ``expected_parameters``: it tells a later write of the
+        very same value apart.
+    replace_existing
+        Whether each parameter is stored exactly as given, leaving nothing of the one it
+        replaces. Otherwise a mapping is merged into the stored one.
 
     """
 
@@ -120,6 +127,8 @@ class CalibrationWriteOptions:
     create_if_missing: bool = False
     rollback_on_history_failure: bool = True
     expected_parameters: Mapping[str, StoredParameter] | None = None
+    expected_revisions: Mapping[str, int] | None = None
+    replace_existing: bool = False
 
 
 @dataclass(frozen=True)
@@ -129,7 +138,8 @@ class CalibrationWriteResult:
     Attributes
     ----------
     applied
-        False only when ``expected_parameters`` no longer matched, and nothing was written.
+        False only when ``expected_parameters`` or ``expected_revisions`` no longer matched,
+        and nothing was written.
     created
         Whether the write created the target.
     previous_values
@@ -139,6 +149,9 @@ class CalibrationWriteResult:
     updated_values
         The touched parameters as this write stored them (after merging); empty for a
         deletion or when nothing was applied.
+    revisions
+        Each written parameter's ``data_revisions`` entry after this write, so a reader
+        can later tell whether anyone wrote it since; empty when nothing was applied.
 
     """
 
@@ -146,6 +159,7 @@ class CalibrationWriteResult:
     created: bool
     previous_values: dict[str, Any] = field(default_factory=dict)
     updated_values: dict[str, Any] = field(default_factory=dict)
+    revisions: dict[str, int] = field(default_factory=dict)
 
 
 class CalibrationStateStore(Protocol):
@@ -175,6 +189,38 @@ class CalibrationStateStore(Protocol):
     ) -> CalibrationWriteResult:
         """Remove one current parameter; history snapshots keep it.
 
-        Raises ``ValueError`` when the target or the parameter does not exist.
+        Raises ``ValueError`` when the target or the parameter does not exist, unless the
+        write is guarded by an expected value or revision: it then applies nothing.
         """
+        ...
+
+
+class RevisionedCalibrationStateStore(CalibrationStateStore, Protocol):
+    """A calibration state store that also reports each parameter's write revision."""
+
+    def read_parameters_with_revisions(
+        self, target: CalibrationTarget, names: Sequence[str] | None = None
+    ) -> tuple[dict[str, Any], dict[str, int]] | None:
+        """The stored parameters (only ``names`` when given) and their ``data_revisions``
+        entries, read together, or None when the target is absent. A revision changes
+        whenever the parameter is written or removed."""
+        ...
+
+
+@runtime_checkable
+class BulkRevisionReader(Protocol):
+    """A store that reads many targets' parameters and revisions together."""
+
+    def read_many_parameters_with_revisions(
+        self,
+        *,
+        project_id: str,
+        chip_id: str,
+        target_type: CalibrationTargetType,
+        qids: Sequence[str],
+        names: Sequence[str] | None = None,
+    ) -> dict[str, tuple[dict[str, Any], dict[str, int]]]:
+        """``read_parameters_with_revisions`` of every target in ``qids`` of one chip and
+        type, keyed by qid; a target that does not exist is left out. No query is made for
+        no qid."""
         ...

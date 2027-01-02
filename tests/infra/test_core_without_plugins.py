@@ -72,7 +72,7 @@ from qdash.common.plugins import discover_plugins, emit_event
 from qdash.plugin_sdk import BackendManifest
 from qdash.workflow.backends.registry import available_backends
 from qdash.workflow.calibtasks.loader import backend_tasks
-from qdash.workflow.engine.scheduler.registry import available_scheduler_plugins
+from qdash.workflow.planning.registry import list_target_planners
 from qdash.plugin_sdk import TaskFailedEvent
 
 explicit = get_backend_manifest("custom_lab")
@@ -90,7 +90,7 @@ print(json.dumps({
     "plugins": list(discover_plugins()),
     "manifests": sorted(list_registered_backend_manifests()),
     "backends": list(available_backends()),
-    "schedulers": list(available_scheduler_plugins()),
+    "schedulers": list(list_target_planners()),
     "tasks": sorted(backend_tasks("custom_lab")),
     "hooks_invoked": dispatch.invoked,
     "hook_errors": len(dispatch.errors),
@@ -177,7 +177,7 @@ def test_core_runs_without_plugins(tmp_path: Path) -> None:
         "plugins": [],
         "manifests": [],
         "backends": [],
-        "schedulers": ["resource-conflict-1q", "resource-conflict-2q"],
+        "schedulers": ["identity"],
         "tasks": [],
         "hooks_invoked": 0,
         "hook_errors": 0,

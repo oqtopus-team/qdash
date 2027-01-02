@@ -2,4 +2,4 @@
 
 import typing
 
-ResolvedCalibrationStepKind = typing.Union[typing.Literal["calibration", "transform"], typing.Any]
+ResolvedCalibrationStepKind = typing.Union[typing.Literal["calibration", "filter", "transform", "barrier"], typing.Any]

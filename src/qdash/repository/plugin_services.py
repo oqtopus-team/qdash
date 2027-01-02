@@ -77,7 +77,7 @@ class MongoCalibrationNoteStore:
         execution_id: str,
         note: Mapping[str, Any],
     ) -> None:
-        """Set each label entry of ``note`` in the execution's master note."""
+        """Set each label entry of ``note`` in the execution's master note, or remove a ``None``."""
         MongoCalibrationNoteRepository().merge_note_fields(
             query_filter={
                 "task_id": _MASTER_TASK_ID,

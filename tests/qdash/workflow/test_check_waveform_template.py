@@ -4,6 +4,7 @@ import importlib
 
 import pytest
 
+from qdash.datamodel.calibration_spec import step_name
 from tests.qdash.workflow.calibration_session_fake import (
     fake_session_class,
     install_fake_session,
@@ -26,7 +27,7 @@ def test_check_waveform_template_runs_check_waveform_step(monkeypatch) -> None:
     )
 
     step = result["steps"][0]
-    assert step.name == "check_waveform"
+    assert step_name(step) == "check_waveform"
     assert names(step.tasks) == ["CheckWaveform"]
     assert step.execution_mode == "parallel_by_mux"
 

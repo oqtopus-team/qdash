@@ -12,8 +12,8 @@ from qubex.experiment.models import Result
 
 from qdash.common.config.metrics import load_metrics_config
 from qdash.common.config.plugins import get_tasks
-from qdash.workflow.engine.task.inputs.parameter_resolver import TaskParameterResolver
-from qdash.workflow.engine.task.results.result_processor import (
+from qdash.workflow.execution.task.inputs.parameter_resolver import TaskParameterResolver
+from qdash.workflow.execution.task.results.result_processor import (
     R2ValidationError,
     TaskResultProcessor,
 )

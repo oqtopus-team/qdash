@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from typing import Any, ClassVar, Final
+from functools import cached_property
+from typing import TYPE_CHECKING, Any, ClassVar, Final
 
 import numpy as np
 from typing_extensions import override
@@ -34,7 +35,13 @@ from qdash_qm.tasks.base import (
     fit_quality,
     retune,
 )
-from qdash_qm.tasks.qua_compat import declare_output_stream, settle_after_readout
+from qdash_qm.tasks.batch import QMBatchRunner
+from qdash_qm.tasks.sweep import QubitSweep, batch_sweep, sweep_program
+
+if TYPE_CHECKING:
+    from collections.abc import Sequence
+
+    from qdash_qm.backend import BatchProgramBuilder
 
 PROGRAM_NAME: Final = "qm.qua.t2_echo"
 _NS_PER_US: Final = 1_000.0
@@ -64,54 +71,73 @@ def t2_echo_program(
             frequency leaves the OPX range.
 
     """
-    half_cycles = [d // _ECHO_GRID_NS for d in delays_ns]
-    points = len(delays_ns)
 
     def build(qubit: Any) -> BuiltProgram:
-        xy, resonator = qubit.xy, qubit.resonator
-        for operation in (half_pi_operation, pi_operation):
-            check_scaled_peak(xy, operation, (1.0,))
-        retuning = retune(
+        sweep = _echo_sweep(
             qubit,
             drive_frequency_hz=drive_frequency_hz,
             readout_frequency_hz=readout_frequency_hz,
+            half_pi_operation=half_pi_operation,
+            pi_operation=pi_operation,
         )
-        from qm.qua import (
-            align,
-            declare,
-            fixed,
-            for_,
-            for_each_,
-            program,
-            save,
-            stream_processing,
+        program = sweep_program(
+            [sweep],
+            variable="int",
+            values=[d // _ECHO_GRID_NS for d in delays_ns],
+            n_avg=n_avg,
+            relaxation_ns=relaxation_ns,
+            readout_operation=readout_operation,
+            stream_names=[("I", "Q")],
         )
-
-        with program() as prog:
-            n = declare(int)
-            half = declare(int)
-            i = declare(fixed)
-            q = declare(fixed)
-            i_stream = declare_output_stream()
-            q_stream = declare_output_stream()
-            retuning.apply()
-            with for_(n, 0, n < n_avg, n + 1), for_each_(half, half_cycles):
-                xy.play(half_pi_operation)
-                xy.wait(half)
-                xy.play(pi_operation)
-                xy.wait(half)
-                xy.play(half_pi_operation)
-                align(xy.name, resonator.name)
-                resonator.measure(readout_operation, qua_vars=(i, q))
-                save(i, i_stream)
-                save(q, q_stream)
-                settle_after_readout(xy, resonator, relaxation_ns)
-            with stream_processing():
-                i_stream.buffer(points).average().save("I")
-                q_stream.buffer(points).average().save("Q")
-        return BuiltProgram(program=prog, metadata=dict(retuning.metadata))
+        return BuiltProgram(program=program, metadata=dict(sweep.metadata))
 
     return build
+
+
+def _echo_sweep(
+    qubit: Any,
+    *,
+    drive_frequency_hz: float | None,
+    readout_frequency_hz: float | None,
+    half_pi_operation: str = "x90",
+    pi_operation: str = "x180",
+) -> QubitSweep:
+    for operation in (half_pi_operation, pi_operation):
+        check_scaled_peak(qubit.xy, operation, (1.0,))
+
+    def drive(qubit: Any, half: Any) -> None:
+        xy = qubit.xy
+        xy.play(half_pi_operation)
+        xy.wait(half)
+        xy.play(pi_operation)
+        xy.wait(half)
+        xy.play(half_pi_operation)
+
+    retuning = retune(
+        qubit, drive_frequency_hz=drive_frequency_hz, readout_frequency_hz=readout_frequency_hz
+    )
+    return QubitSweep(qubit, drive, retuning, retuning.metadata)
+
+
+def t2_echo_batch_program(requests: Sequence[QuaProgramRequest]) -> BatchProgramBuilder:
+    """Return the builder of one Hahn echo program on the qubits of ``requests`` at once.
+
+    Each qubit keeps its own stored drive and readout frequencies.
+
+    Raises:
+        ValueError: If the requests differ in repetitions or relaxation.
+
+    """
+    return batch_sweep(
+        requests,
+        lambda qubit, request: _echo_sweep(
+            qubit,
+            drive_frequency_hz=request.parameters["qubit_frequency_hz"],
+            readout_frequency_hz=request.parameters["readout_frequency_hz"],
+        ),
+        variable="int",
+        values=[int(d) // _ECHO_GRID_NS for d in requests[0].axes["delay_ns"]],
+    )
 
 
 class CheckT2Echo(QMTask):
@@ -204,6 +230,16 @@ class CheckT2Echo(QMTask):
                 "readout_frequency_hz": readout_hz,
             },
         )
+
+    @override
+    def batch_program(self, requests: Sequence[QuaProgramRequest]) -> BatchProgramBuilder:
+        return t2_echo_batch_program(requests)
+
+    @cached_property
+    @override
+    def batch_runner(self) -> QMBatchRunner:
+        """Measures a batch's qubits simultaneously, in one Hahn echo program per run setting."""
+        return QMBatchRunner(self)
 
     @override
     def run(self, backend: BaseBackend, qid: str) -> RunResult:

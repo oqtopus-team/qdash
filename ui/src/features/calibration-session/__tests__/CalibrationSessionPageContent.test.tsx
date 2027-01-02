@@ -9,6 +9,7 @@ import {
   sessionReturnSearchSchema,
 } from "@/hooks/url-state/useSessionReturnUrlState";
 import { renderAtRoute } from "@/test/router";
+import { workflowOverviewFixture } from "@/features/execution/__tests__/workflowOverviewFixture";
 import { resetFeatures, setFeatureUnavailable } from "@/test/runtimeCapabilities";
 
 const state = vi.hoisted(() => ({
@@ -19,6 +20,9 @@ const state = vi.hoisted(() => ({
   agentEnabled: false,
   triage: vi.fn(),
   openChat: vi.fn(),
+  /** What the run endpoint answers, by run ID; a run without an entry is still loading. */
+  runDetails: {} as Record<string, Record<string, unknown>>,
+  runRequests: [] as { runId: string; enabled: unknown; key: unknown; project: unknown }[],
 }));
 
 vi.mock("@/client/agent/agent", () => ({
@@ -50,6 +54,29 @@ vi.mock("@/features/calibration-session/CalibrationSessionAuditTimeline", () => 
 }));
 vi.mock("@/client/calibration-session/calibration-session", () => ({
   getGetCalibrationSessionQueryKey: (id: string) => [`/calibration-sessions/${id}`],
+  getGetCalibrationSessionRunQueryKey: (id: string, runId: string) => [
+    `/calibration-sessions/${id}/runs/${runId}`,
+  ],
+  useGetCalibrationSessionRun: (
+    _id: string,
+    runId: string,
+    _params: unknown,
+    options: {
+      query: { queryKey: unknown[]; enabled: boolean };
+      request?: { headers: Record<string, string> };
+    },
+  ) => {
+    const { enabled, queryKey } = options.query;
+    if (!enabled) return { data: undefined, isLoading: false, isError: false };
+    state.runRequests.push({
+      runId,
+      enabled,
+      key: queryKey,
+      project: options.request?.headers["X-Project-Id"],
+    });
+    const detail = state.runDetails[runId];
+    return { data: detail && { data: detail }, isLoading: !detail, isError: false };
+  },
   useGetCalibrationSession: (
     _id: string,
     options: {
@@ -105,7 +132,7 @@ const DETAIL = {
         status: "running",
         steps: [
           { index: 1, name: "one_qubit_check", status: "completed", execution_id: "exec-1" },
-          { index: 2, name: "filter_by_status", status: "skipped", kind: "transform" },
+          { index: 2, name: "filter_by_status", status: "skipped", kind: "filter" },
           { index: 3, name: "coherence", status: "running", execution_id: "exec-3" },
         ],
       },
@@ -159,6 +186,8 @@ beforeEach(() => {
   state.detail = DETAIL;
   state.username = "alice";
   state.requests = [];
+  state.runDetails = {};
+  state.runRequests = [];
   state.agentEnabled = false;
   state.triage.mockReset();
   state.openChat.mockReset();
@@ -661,11 +690,10 @@ describe("CalibrationSessionPageContent", () => {
       expect(heading.textContent).toBe(objective);
       expect(heading.className).toContain("line-clamp-3");
       expect(heading.className).toContain("wrap-anywhere");
-      const summary = screen.getByRole("region", { name: "Summary" });
-      expect(within(summary).getByText("Objective")).toBeTruthy();
-      expect(within(summary).getByText(/then check coherence/).className).toContain(
-        "whitespace-pre-wrap",
-      );
+      const fullObjective = screen
+        .getAllByText(/then check coherence/)
+        .find((el) => el.tagName === "P");
+      expect(fullObjective?.className).toContain("whitespace-pre-wrap");
     });
 
     it("anchors each run so an execution's breadcrumbs can point at it", async () => {
@@ -885,4 +913,95 @@ describe("CalibrationSessionPageContent triage polling", () => {
       expect(await interval(withTriage(status))).toBe(false);
     },
   );
+});
+
+describe("CalibrationSessionPageContent run workflow", () => {
+  const [first, second] = DETAIL.runs;
+  const latest = { ...second, dispatch_status: "dispatched" };
+  const workflowButton = (run: HTMLElement) =>
+    within(run).queryByRole("button", { name: "Planned workflow" });
+
+  afterEach(() => {
+    window.location.hash = "";
+  });
+
+  it("reads and opens only the latest run's workflow, and another one when asked", async () => {
+    state.detail = { ...DETAIL, runs: [first, latest] };
+    state.runDetails = {
+      "cpr-1": { ...first, workflow_overview: workflowOverviewFixture() },
+      "cpr-2": { ...latest, workflow_overview: workflowOverviewFixture() },
+    };
+    await renderPage();
+
+    const [older, newer] = screen.getAllByTestId("calibration-run");
+    expect(new Set(state.runRequests.map(({ runId }) => runId))).toEqual(new Set(["cpr-2"]));
+    expect(state.runRequests[0]).toMatchObject({
+      key: ["browse", "lab-a", "/calibration-sessions/cs-1/runs/cpr-2"],
+      project: "lab-a",
+    });
+    expect(within(newer).getByRole("list", { name: "Workflow" })).toBeTruthy();
+    expect(within(older).queryByRole("list", { name: "Workflow" })).toBeNull();
+    expect(within(older).getByText("2. filter_by_status")).toBeTruthy();
+
+    const toggle = workflowButton(older)!;
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(toggle);
+
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    expect(within(older).getByRole("list", { name: "Workflow" })).toBeTruthy();
+    await expectNoA11yViolations();
+
+    fireEvent.click(toggle);
+    expect(within(older).queryByRole("list", { name: "Workflow" })).toBeNull();
+  });
+
+  it("opens the linked run's workflow instead of the latest", async () => {
+    // happy-dom has no layout to scroll.
+    Element.prototype.scrollIntoView = vi.fn();
+    state.detail = { ...DETAIL, runs: [first, latest] };
+    window.location.hash = "#run-cpr-1";
+    await renderPage();
+    expect(state.runRequests[state.runRequests.length - 1]?.runId).toBe("cpr-1");
+    const [linked, other] = screen.getAllByTestId("calibration-run");
+    expect(workflowButton(linked)).toHaveAttribute("aria-expanded", "true");
+    expect(workflowButton(other)).toHaveAttribute("aria-expanded", "false");
+  });
+
+  it("counts what a filter passed beside its recorded step", async () => {
+    const counts = { input_count: 4, eligible_count: 3, excluded_count: 1, pending_count: 0 };
+    const progress = first.run_progress!;
+    const steps = progress.steps.map((step) =>
+      step.kind === "filter" ? { ...step, filter_result: counts } : step,
+    );
+    const run = { ...first, run_progress: { ...progress, steps } };
+    state.detail = { ...DETAIL, runs: [run] };
+    state.runDetails = { "cpr-1": { ...run, workflow_overview: null } };
+    await renderPage();
+    expect(screen.getByText("2. filter_by_status")).toHaveTextContent(
+      "3 of 4 qubits passed · 1 excluded",
+    );
+  });
+
+  it("keeps the recorded steps of a run without a stored workflow", async () => {
+    state.detail = { ...DETAIL, runs: [first] };
+    state.runDetails = { "cpr-1": { ...first, workflow_overview: null } };
+    await renderPage();
+    const [run] = screen.getAllByTestId("calibration-run");
+    expect(within(run).getByText("2. filter_by_status")).toBeTruthy();
+    expect(within(run).getByText("not reached")).toBeTruthy();
+    expect(workflowButton(run)).toBeNull();
+  });
+
+  it("asks for no workflow of a single task or a refused run", async () => {
+    state.detail = {
+      ...DETAIL,
+      runs: [
+        { ...first, run_kind: "task" },
+        { ...second, dispatch_status: "rejected" },
+      ],
+    };
+    await renderPage();
+    expect(state.runRequests).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Planned workflow" })).toBeNull();
+  });
 });

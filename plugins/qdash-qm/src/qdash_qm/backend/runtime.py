@@ -44,7 +44,7 @@ from qdash_qm.plugin import PLUGIN
 if TYPE_CHECKING:
     from collections.abc import Callable
 
-    from qdash_qm.backend.session import QuaProgramRequest
+    from qdash_qm.backend.session import QuaBatchRequest, QuaProgramRequest
 
 # Job states after which a queued program has left the queue.
 _STARTED_STATES: Final = ("Running", "Completed")
@@ -187,20 +187,39 @@ class QMRuntimeRunner:
 
         """
         built = request.build(self._machine.qubits[request.qubit])
+        streams, job_id = self._execute(built.program, request.streams)
+        return QuaProgramResult(
+            request=request, streams=streams, metadata={**built.metadata, "job_id": job_id}
+        )
+
+    def run_batch(self, batch: QuaBatchRequest) -> tuple[QuaProgramResult, ...]:
+        """Build ``batch``'s one program on its QuAM qubits, queue it, and split its streams
+        into one result per request.
+
+        Raises:
+            ClusterBusyError: If the ports or the queue stay busy past ``queue_timeout_s``.
+            TimeoutError: If results do not arrive within ``result_timeout_s``.
+            KeyError: If the QuAM machine has no such qubit.
+
+        """
+        built = batch.build([self._machine.qubits[qubit] for qubit in batch.qubits])
+        streams, job_id = self._execute(built.program, batch.streams)
+        return batch.split(streams, {**built.metadata, "job_id": job_id})
+
+    def _execute(
+        self, program: Any, streams: tuple[str, ...]
+    ) -> tuple[dict[str, np.ndarray], str | None]:
+        """Run ``program`` and fetch ``streams``; also the job's id."""
         with self._lock:
             qm = self._quantum_machine()
             try:
-                job = self._submit(qm, built.program)
-                streams = self._fetch(job, request.streams)
+                job = self._submit(qm, program)
+                fetched = self._fetch(job, streams)
             finally:
                 if not self._keep_open:
                     self._close_qm()
         job_id = getattr(job, "id", None)
-        return QuaProgramResult(
-            request=request,
-            streams=streams,
-            metadata={**built.metadata, "job_id": None if job_id is None else str(job_id)},
-        )
+        return fetched, None if job_id is None else str(job_id)
 
     def version(self) -> str:
         """Return the plugin, qm-qua, QuAM, and (when installed) quam-builder versions."""

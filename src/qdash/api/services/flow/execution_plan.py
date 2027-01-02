@@ -50,17 +50,7 @@ from qdash.datamodel.flow_targets import FlowTargetOverride
 
 ONE_QUBIT_MODE_STEPS = frozenset({"OneQubit"})
 TWO_QUBIT_MODE_STEPS = frozenset({"TwoQubit"})
-STEP_TYPES = frozenset(
-    {
-        *ONE_QUBIT_MODE_STEPS,
-        *TWO_QUBIT_MODE_STEPS,
-        "BringUp",
-        "ConfigureAll",
-        "FilterByStatus",
-        "FilterByMetric",
-        "GenerateCRSchedule",
-    }
-)
+STEP_TYPES = frozenset(STEP_CATALOG)
 _DEFAULT_MODES = {
     **dict.fromkeys(ONE_QUBIT_MODE_STEPS, "parallel_by_round"),
     **dict.fromkeys(TWO_QUBIT_MODE_STEPS, "automatic"),
@@ -149,6 +139,8 @@ class StaticStep:
     tasks: tuple[str, ...] | None = None
     max_parallel_ops: int | None = None
     max_parallel_ops_set: bool = False
+    scheduler: str | None = None
+    """The target planner a two-qubit step names."""
     literal: bool = True
     """False when an argument could not be read; such a step is not checked."""
 
@@ -299,6 +291,11 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
     else:
         tasks = None
 
+    # Whether the step waits for every earlier result depends on it, so it has to be read.
+    scheduler = value("scheduler") if step_type in TWO_QUBIT_MODE_STEPS else None
+    if scheduler is not None and not isinstance(scheduler, str):
+        raise _Unresolved(f"scheduler of {label} is not a string")
+
     cap = value("max_parallel_ops") if "max_parallel_ops" in keywords else None
     return StaticStep(
         type=step_type,
@@ -308,6 +305,7 @@ def _static_step(node: ast.Call, resolver: _Resolver) -> StaticStep:
         tasks=tasks,
         max_parallel_ops=cap if isinstance(cap, int) and not isinstance(cap, bool) else None,
         max_parallel_ops_set="max_parallel_ops" in keywords,
+        scheduler=scheduler,
     )
 
 

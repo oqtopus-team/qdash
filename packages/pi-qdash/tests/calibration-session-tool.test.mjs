@@ -133,7 +133,13 @@ test("a calibration session reads as its runs, each with every step execution, a
           status: "running",
           steps: [
             { index: 1, name: "one_qubit_check", status: "completed", execution_id: "e1" },
-            { index: 2, name: "filter_by_status", status: "skipped" },
+            {
+              index: 2,
+              name: "filter_by_status",
+              status: "completed",
+              execution_id: "e1",
+              filter_result: { input_count: 4, eligible_count: 3, excluded_count: 1, pending_count: 0 },
+            },
             { index: 3, name: "coherence", status: "running", execution_id: "e3" },
           ],
         },
@@ -184,6 +190,7 @@ test("a calibration session reads as its runs, each with every step execution, a
   const text = result.content[0].text;
   assert.match(text, /run cpr-1 'coarse': dispatched, run running/);
   assert.match(text, /1\. one_qubit_check — completed \(execution e1\)/);
+  assert.match(text, /2\. filter_by_status — completed; kept 3 of 4 qubits, excluded 1 \(execution e1\)/);
   assert.match(text, /3\. coherence — running \(execution e3\)/);
   assert.match(text, /cpr-2 'fine': unknown/);
   // A run requested directly says so; a reported tool origin is labeled as unverified.
